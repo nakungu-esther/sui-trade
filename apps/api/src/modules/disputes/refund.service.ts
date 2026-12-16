@@ -10,6 +10,7 @@ import { logger } from "../../lib/logger";
 import { killSwitchEngaged } from "../../lib/payment-availability";
 import { prisma, type Db } from "../../lib/prisma";
 import { refundProvider, retryableRefundRejections, type RefundInstruction, type RefundVerification } from "../../lib/refunds/provider";
+import { merchantEvents } from "../developer/merchant-events";
 import { notificationEvents } from "../notifications/events";
 import { assertNoConflict, memberBusinessIds } from "../risk/reviewers";
 import {
@@ -529,6 +530,7 @@ async function applyVerification(refundId: string, result: RefundVerification, a
       await audit(tx, actorUserId, "refund.completed", refund, null, { simulated: result.simulated, provider: refund.provider });
     });
     notificationEvents.refundCompleted(refund.id);
+    merchantEvents.refundCompleted(refund.id);
     return "COMPLETED";
   }
   if (retryableRefundRejections.has(result.reason)) return "PENDING";

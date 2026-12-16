@@ -722,3 +722,105 @@ export type DisputeReport = {
   refundsLinked: number;
   refundsCompleted: number;
 };
+
+// ---------------------------------------------------------------- merchant API (Step 22)
+
+export type ApiKeyRecord = {
+  id: string;
+  businessId: string;
+  name: string;
+  /** Public part of the key, such as sk_test_Ab12Cd34Ef56. Never the secret. */
+  keyPrefix: string;
+  environment: "TEST" | "LIVE";
+  permissions: string[];
+  status: "ACTIVE" | "EXPIRED" | "REVOKED";
+  /** LIVE keys are refused on every request in this release. */
+  usable: boolean;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokeReason: string | null;
+  rotatedFromId: string | null;
+  createdBy: string | null;
+  createdAt: string;
+};
+
+/** Returned once, when a key is created or rotated. The full key is not stored. */
+export type CreatedApiKey = { apiKey: ApiKeyRecord; secret: string };
+
+export type SandboxBusinessView = {
+  id: string;
+  name: string;
+  parentBusinessId: string;
+  createdAt: string;
+};
+
+export type WebhookEndpointRecord = {
+  id: string;
+  businessId: string;
+  environment: "TEST" | "LIVE";
+  url: string;
+  description: string | null;
+  events: string[];
+  status: "ACTIVE" | "DISABLED";
+  consecutiveFailures: number;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  /** True while deliveries are also signed with the secret this endpoint had before rotation. */
+  previousSecretActiveUntil: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreatedWebhookEndpoint = { endpoint: WebhookEndpointRecord; signingSecret: string };
+
+export type WebhookDeliveryRecord = {
+  id: string;
+  eventId: string;
+  eventType: string;
+  simulated: boolean;
+  endpointId: string;
+  endpointUrl: string;
+  deliveryStatus: "PENDING" | "DELIVERING" | "DELIVERED" | "FAILED" | "EXHAUSTED";
+  attemptCount: number;
+  responseStatus: number | null;
+  responseBodySummary: string | null;
+  lastError: string | null;
+  nextRetryAt: string | null;
+  lastAttemptAt: string | null;
+  createdAt: string;
+};
+
+export type WebhookTestResult = {
+  delivered: boolean;
+  responseStatus: number | null;
+  error: string | null;
+  durationMs: number;
+};
+
+export type ApiUsageSummary = {
+  since: string;
+  requests: number;
+  errors: number;
+  rateLimited: number;
+  byRoute: Array<{ method: string; route: string; requests: number; errors: number }>;
+  byKey: Array<{ keyPrefix: string; environment: string; requests: number; rateLimited: number }>;
+  recent: Array<{ method: string; route: string; statusCode: number; errorCode: string | null; durationMs: number; keyPrefix: string | null; createdAt: string }>;
+};
+
+export type AdminApiMonitoring = {
+  since: string;
+  requests: number;
+  errors: number;
+  rateLimited: number;
+  rejectedAuth: number;
+  keysCreated: number;
+  keysRevoked: number;
+  activeKeys: { TEST: number; LIVE: number };
+  deliveries: Record<string, number>;
+  retryQueue: number;
+  exhausted: number;
+  endpoints: Array<{ id: string; businessName: string; environment: string; host: string; status: string; consecutiveFailures: number; lastFailureAt: string | null; lastSuccessAt: string | null }>;
+  topBusinesses: Array<{ businessId: string; businessName: string; requests: number; rateLimited: number; errors: number }>;
+  suspicious: Array<{ kind: string; detail: string; businessName: string | null; keyPrefix: string | null; count: number }>;
+};

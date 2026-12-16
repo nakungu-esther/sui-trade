@@ -7,6 +7,16 @@ loadEnv({ path: resolve(process.cwd(), "../../.env"), override: false, quiet: tr
 
 const blankToUndefined = (value: unknown) => (value === "" ? undefined : value);
 
+function decodeKey(value: string): Buffer | null {
+  const trimmed = value.trim();
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) return Buffer.from(trimmed, "hex");
+  if (/^[A-Za-z0-9+/_-]{43}=?$/.test(trimmed)) {
+    const decoded = Buffer.from(trimmed.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+    return decoded.length === 32 ? decoded : null;
+  }
+  return null;
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   /** Which deployment this is. NODE_ENV only says how the code is built. */
@@ -108,6 +118,27 @@ const schema = z.object({
       }
       return out;
     }),
+  /**
+   * LIVE merchant API keys can be created but every request with one is refused.
+   * This release refuses "true": live financial operations are not enabled.
+   */
+  LIVE_API_KEYS_ENABLED: z.enum(["true", "false"]).default("false"),
+  /** Requests per minute for one API key, and for all keys of one business together. */
+  API_KEY_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100_000).default(120),
+  API_BUSINESS_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100_000).default(600),
+  /** 32-byte key (64 hex characters or base64) that encrypts webhook signing secrets at rest. */
+  WEBHOOK_SECRET_ENCRYPTION_KEY: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .refine((value) => decodeKey(value) !== null, "WEBHOOK_SECRET_ENCRYPTION_KEY must be 32 bytes as 64 hex characters or base64")
+      .optional(),
+  ),
+  /** Development only: lets webhooks reach localhost and private networks. */
+  WEBHOOK_ALLOW_PRIVATE_TARGETS: z.enum(["true", "false"]).default("false"),
+  WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(8),
+  WEBHOOK_RETRY_BASE_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
+  WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(10_000),
   SENSITIVE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(30),
   EMAIL_PROVIDER: z.enum(["log", "resend"]).default("log"),
   EMAIL_FROM: z.preprocess(blankToUndefined, z.string().min(3).max(200).optional()),
@@ -179,6 +210,15 @@ if (deployment.REFUND_PROVIDER === "mock" && !developmentOnly) {
 if (deployment.REFUND_PROVIDER !== "none" && deployment.SUI_NETWORK === "mainnet") {
   throw new Error("Refund execution is not enabled on Mainnet");
 }
+if (deployment.LIVE_API_KEYS_ENABLED === "true") {
+  throw new Error("LIVE_API_KEYS_ENABLED=true is refused: live merchant API keys are not enabled in this release");
+}
+if (deployment.WEBHOOK_ALLOW_PRIVATE_TARGETS === "true" && !developmentOnly) {
+  throw new Error("WEBHOOK_ALLOW_PRIVATE_TARGETS=true is only allowed in development and tests");
+}
+if (deployment.APP_ENV !== "development" && !deployment.WEBHOOK_SECRET_ENCRYPTION_KEY) {
+  throw new Error(`APP_ENV=${deployment.APP_ENV} requires WEBHOOK_SECRET_ENCRYPTION_KEY`);
+}
 if (deployment.PAYOUT_PROVIDER === "mock" && !developmentOnly) {
   throw new Error("PAYOUT_PROVIDER=mock is only allowed in development and tests");
 }
@@ -226,6 +266,27 @@ export const env = {
   refunds: {
     provider: parsed.data.REFUND_PROVIDER as "none" | "mock" | "sui-wallet",
     platformApprovalThresholds: parsed.data.REFUND_PLATFORM_APPROVAL_THRESHOLDS as Record<string, string>,
+  },
+  /** Mutable only so tests can exercise limits; production reads the environment once at start-up. */
+  merchantApi: {
+    liveKeysEnabled: false as boolean,
+    keyRateLimitPerMinute: parsed.data.API_KEY_RATE_LIMIT_PER_MINUTE,
+    businessRateLimitPerMinute: parsed.data.API_BUSINESS_RATE_LIMIT_PER_MINUTE,
+  },
+  /** Mutable only so tests can exercise policies. */
+  webhooks: {
+    /**
+     * Unset in development: a key is derived from SESSION_SECRET so the portal works locally.
+     * Every other APP_ENV must set WEBHOOK_SECRET_ENCRYPTION_KEY (checked above).
+     */
+    encryptionKey: parsed.data.WEBHOOK_SECRET_ENCRYPTION_KEY
+      ? decodeKey(parsed.data.WEBHOOK_SECRET_ENCRYPTION_KEY)!
+      : null,
+    allowPrivateTargets: parsed.data.WEBHOOK_ALLOW_PRIVATE_TARGETS === "true",
+    requireHttps: parsed.data.APP_ENV !== "development",
+    maxAttempts: parsed.data.WEBHOOK_MAX_ATTEMPTS,
+    retryBaseSeconds: parsed.data.WEBHOOK_RETRY_BASE_SECONDS,
+    timeoutMs: parsed.data.WEBHOOK_TIMEOUT_MS,
   },
   /** Mutable only so tests can exercise policies; production reads the environment once at start-up. */
   risk: {

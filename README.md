@@ -157,6 +157,12 @@ Refunds are full or partial and kept within the refundable balance using integer
 
 This release is testnet and simulated only; Mainnet refunds are refused. See [docs/DISPUTE_MANAGEMENT.md](docs/DISPUTE_MANAGEMENT.md), [docs/REFUND_WORKFLOW.md](docs/REFUND_WORKFLOW.md) and [docs/BLOCKCHAIN_REFUNDS.md](docs/BLOCKCHAIN_REFUNDS.md).
 
+## Merchant API and webhooks
+
+A versioned merchant API at `/api/v1` (OpenAPI 3.1 at `/api/v1/openapi.json`) lets a business's systems create and read invoices and payment links and read payments and settlements, with hashed, permission-scoped, revocable API keys, per-key and per-business rate limits, and idempotent writes. Signed webhooks (HMAC-SHA256 with timestamp, retries with backoff, SSRF-checked URLs) report invoice, payment-link, settlement, dispute and refund events produced by backend services. The developer portal is at `/dashboard/developers`.
+
+This release is **sandbox only**: TEST keys work against a separate, member-less sandbox business with simulated data; LIVE keys can be created but every request with one is refused, and `LIVE_API_KEYS_ENABLED=true` is rejected at start-up. Payment links cannot be paid yet. See [docs/MERCHANT_API.md](docs/MERCHANT_API.md), [docs/API_KEY_SECURITY.md](docs/API_KEY_SECURITY.md), [docs/WEBHOOKS.md](docs/WEBHOOKS.md), [docs/WEBHOOK_SIGNATURES.md](docs/WEBHOOK_SIGNATURES.md) and [docs/DEVELOPER_SANDBOX.md](docs/DEVELOPER_SANDBOX.md); sample receivers are in `examples/webhooks/`.
+
 ## Risk monitoring
 
 Configurable, explainable monitoring rules (velocity, unusual amounts, failed attempts, wallet and payout-destination changes, possible duplicates, unsupported assets, frequency changes, repeated amounts, settlement activity, verification, country review list, wallet risk and sanctions screening) produce risk assessments, alerts and review cases for the new `RISK_REVIEWER` role and platform administrators. Fiat payouts are held until verification, required screening and open alerts are cleared; holds never move or freeze funds. Scores are review aids, thresholds are platform defaults rather than AML standards, and no real screening or blockchain analytics provider is connected (development uses clearly labelled mocks). See [docs/RISK_MANAGEMENT.md](docs/RISK_MANAGEMENT.md), [docs/TRANSACTION_MONITORING.md](docs/TRANSACTION_MONITORING.md), [docs/SCREENING_INTEGRATION.md](docs/SCREENING_INTEGRATION.md) and [docs/RISK_REVIEW_WORKFLOW.md](docs/RISK_REVIEW_WORKFLOW.md).
@@ -217,6 +223,7 @@ Production images: `infrastructure/docker/api.Dockerfile` (targets `api`, `worke
 - [Multi-currency](docs/MULTI_CURRENCY.md), [Exchange-rate management](docs/EXCHANGE_RATE_MANAGEMENT.md)
 - [Risk management](docs/RISK_MANAGEMENT.md), [Transaction monitoring](docs/TRANSACTION_MONITORING.md), [Screening integration](docs/SCREENING_INTEGRATION.md), [Risk review workflow](docs/RISK_REVIEW_WORKFLOW.md)
 - [Dispute management](docs/DISPUTE_MANAGEMENT.md), [Refund workflow](docs/REFUND_WORKFLOW.md), [Blockchain refunds](docs/BLOCKCHAIN_REFUNDS.md)
+- [Merchant API](docs/MERCHANT_API.md), [API key security](docs/API_KEY_SECURITY.md), [Webhooks](docs/WEBHOOKS.md), [Webhook signatures](docs/WEBHOOK_SIGNATURES.md), [Developer sandbox](docs/DEVELOPER_SANDBOX.md)
 - [Security](docs/SECURITY.md)
 - [Database](infrastructure/database/README.md)
 - [Move contract architecture](docs/MOVE_CONTRACT_ARCHITECTURE.md), [Move security](docs/MOVE_SECURITY.md), [Move deployment](docs/MOVE_DEPLOYMENT.md)

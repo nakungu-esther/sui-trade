@@ -23,6 +23,12 @@ export async function resetDatabase(): Promise<void> {
   }
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
+      "api_request_logs",
+      "webhook_deliveries",
+      "merchant_events",
+      "webhook_endpoints",
+      "payment_links",
+      "api_keys",
       "refund_status_history",
       "refunds",
       "dispute_events",

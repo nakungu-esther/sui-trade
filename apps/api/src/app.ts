@@ -18,6 +18,8 @@ import { onboardingRouter, verificationWebhookRouter } from "./modules/onboardin
 import { platformRouter } from "./modules/platform/platform.router";
 import { disputeAdminRouter, disputeRouter, refundAdminRouter, refundRouter } from "./modules/disputes/dispute.router";
 import { riskAdminRouter, screeningAdminRouter } from "./modules/risk/risk.router";
+import { developerAdminRouter, developerRouter } from "./modules/developer/developer.router";
+import { v1Router } from "./modules/developer/v1.router";
 
 export function createApp() {
   const app = express();
@@ -55,6 +57,10 @@ export function createApp() {
   app.use("/api/admin/disputes", disputeAdminRouter);
   app.use("/api/refunds", refundRouter);
   app.use("/api/admin/refunds", refundAdminRouter);
+  app.use("/api/developer", developerRouter);
+  app.use("/api/admin/developer", developerAdminRouter);
+  // Public merchant API: API keys only, never session cookies.
+  app.use("/api/v1", v1Router);
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

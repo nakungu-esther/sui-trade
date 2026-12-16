@@ -107,6 +107,10 @@ model User {
   refundsRejected         Refund[]              @relation("RefundRejecter")
   refundsCancelled        Refund[]              @relation("RefundCanceller")
   refundHistory           RefundStatusHistory[] @relation("RefundHistoryActor")
+  apiKeysCreated          ApiKey[]              @relation("ApiKeyCreator")
+  apiKeysRevoked          ApiKey[]              @relation("ApiKeyRevoker")
+  paymentLinksCreated     PaymentLink[]
+  webhookEndpointsCreated WebhookEndpoint[]
 
   sessions                Session[]
   ownedBusinesses         Business[]                  @relation("BusinessOwner")
@@ -180,6 +184,16 @@ model Business {
   riskCases             RiskCase[]
   disputes              Dispute[]
   refunds               Refund[]
+  /// Sandbox twin for TEST API keys. It has no members and holds only simulated data.
+  isSandbox             Boolean                    @default(false) @map("is_sandbox")
+  sandboxOfBusinessId   String?                    @unique @map("sandbox_of_business_id") @db.Uuid
+  sandboxOf             Business?                  @relation("SandboxBusiness", fields: [sandboxOfBusinessId], references: [id], onDelete: Cascade)
+  sandbox               Business?                  @relation("SandboxBusiness")
+  apiKeys               ApiKey[]
+  paymentLinks          PaymentLink[]
+  webhookEndpoints      WebhookEndpoint[]
+  merchantEvents        MerchantEvent[]
+  apiRequestLogs        ApiRequestLog[]
 
   owner              User                          @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   members            BusinessMember[]
@@ -863,6 +877,7 @@ model Currency {
   quotesAsSource  ExchangeQuote[]  @relation("QuoteSource")
   quotesAsTarget  ExchangeQuote[]  @relation("QuoteTarget")
   supportedAssets SupportedAsset[]
+  paymentLinks    PaymentLink[]
 
   @@map("currencies")
 }
@@ -1277,4 +1292,151 @@ model RefundStatusHistory {
 
   @@index([refundId, createdAt], map: "refund_status_history_refund_idx")
   @@map("refund_status_history")
+}
+
+/// Merchant API key. Only a SHA-256 hash of the full key is stored; the key is shown once.
+model ApiKey {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  name            String
+  keyPrefix       String    @unique @map("key_prefix")
+  hashedSecret    String    @map("hashed_secret") @db.Char(64)
+  environment     String
+  permissions     String[]
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(6)
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedByUserId String?   @map("revoked_by_user_id") @db.Uuid
+  revokeReason    String?   @map("revoke_reason")
+  rotatedFromId   String?   @map("rotated_from_id") @db.Uuid
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  revokedBy    User?           @relation("ApiKeyRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  createdBy    User?           @relation("ApiKeyCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  rotatedFrom  ApiKey?         @relation("ApiKeyRotation", fields: [rotatedFromId], references: [id], onDelete: SetNull)
+  rotatedTo    ApiKey[]        @relation("ApiKeyRotation")
+  paymentLinks PaymentLink[]
+  requestLogs  ApiRequestLog[]
+
+  @@index([businessId, createdAt(sort: Desc)], map: "api_keys_business_idx")
+  @@map("api_keys")
+}
+
+/// A payment link records an amount to collect. Paying through it needs the payments core.
+model PaymentLink {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  reference         String    @unique
+  title             String
+  description       String?
+  currency          String    @db.VarChar(10)
+  currencyDecimals  Int       @map("currency_decimals")
+  amountMinor       BigInt    @map("amount_minor")
+  status            String    @default("ACTIVE")
+  expiresAt         DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdByUserId   String?   @map("created_by_user_id") @db.Uuid
+  createdByApiKeyId String?   @map("created_by_api_key_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business        Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  currencyRecord  Currency @relation(fields: [currency], references: [code], onDelete: Restrict)
+  createdBy       User?    @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdByApiKey ApiKey?  @relation(fields: [createdByApiKeyId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt(sort: Desc)], map: "payment_links_business_idx")
+  @@map("payment_links")
+}
+
+model WebhookEndpoint {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId              String    @map("business_id") @db.Uuid
+  url                     String
+  description             String?
+  subscribedEvents        String[]  @map("subscribed_events")
+  signingSecretHash       String    @map("signing_secret_hash") @db.Char(64)
+  /// AES-256-GCM ciphertext. The raw secret is needed to sign deliveries.
+  signingSecretEncrypted  String    @map("signing_secret_encrypted")
+  previousSecretEncrypted String?   @map("previous_secret_encrypted")
+  previousSecretExpiresAt DateTime? @map("previous_secret_expires_at") @db.Timestamptz(6)
+  status                  String    @default("ACTIVE")
+  consecutiveFailures     Int       @default(0) @map("consecutive_failures")
+  lastSuccessAt           DateTime? @map("last_success_at") @db.Timestamptz(6)
+  lastFailureAt           DateTime? @map("last_failure_at") @db.Timestamptz(6)
+  createdByUserId         String?   @map("created_by_user_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdBy  User?             @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  deliveries WebhookDelivery[]
+
+  @@index([businessId, status], map: "webhook_endpoints_business_idx")
+  @@map("webhook_endpoints")
+}
+
+/// Outbound event for merchant webhooks. Immutable once written.
+model MerchantEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  eventType  String   @map("event_type")
+  dedupeKey  String   @unique @map("dedupe_key")
+  payload    Json
+  simulated  Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([businessId, createdAt(sort: Desc)], map: "merchant_events_business_idx")
+  @@map("merchant_events")
+}
+
+model WebhookDelivery {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId             String    @map("event_id") @db.Uuid
+  endpointId          String    @map("endpoint_id") @db.Uuid
+  attemptCount        Int       @default(0) @map("attempt_count")
+  responseStatus      Int?      @map("response_status")
+  responseBodySummary String?   @map("response_body_summary")
+  lastError           String?   @map("last_error")
+  nextRetryAt         DateTime? @map("next_retry_at") @db.Timestamptz(6)
+  lastAttemptAt       DateTime? @map("last_attempt_at") @db.Timestamptz(6)
+  deliveryStatus      String    @default("PENDING") @map("delivery_status")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  event    MerchantEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, endpointId], map: "webhook_deliveries_event_endpoint_key")
+  @@index([deliveryStatus, nextRetryAt], map: "webhook_deliveries_due_idx")
+  @@index([endpointId, createdAt(sort: Desc)], map: "webhook_deliveries_endpoint_idx")
+  @@map("webhook_deliveries")
+}
+
+/// Public API usage: route template, status and timing. No bodies and no keys.
+model ApiRequestLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  apiKeyId    String?  @map("api_key_id") @db.Uuid
+  businessId  String?  @map("business_id") @db.Uuid
+  keyPrefix   String?  @map("key_prefix")
+  environment String?
+  method      String
+  route       String
+  statusCode  Int      @map("status_code")
+  errorCode   String?  @map("error_code")
+  durationMs  Int      @map("duration_ms")
+  rateLimited Boolean  @default(false) @map("rate_limited")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  apiKey   ApiKey?   @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)], map: "api_request_logs_created_idx")
+  @@index([businessId, createdAt(sort: Desc)], map: "api_request_logs_business_idx")
+  @@index([apiKeyId, createdAt(sort: Desc)], map: "api_request_logs_key_idx")
+  @@map("api_request_logs")
 }

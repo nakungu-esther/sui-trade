@@ -5,6 +5,7 @@ import { processNotificationQueue, sendEmail, type DeliveryOutcome } from "./del
 import { bullConnection, closeEmailQueue, EMAIL_QUEUE, SCHEDULER_QUEUE, type EmailJobData } from "./queue";
 import { runRefundVerificationSweep } from "../disputes/refund.service";
 import { runRiskReviewSweep } from "../risk/case.service";
+import { runWebhookDeliverySweep } from "../developer/webhook-delivery";
 import { runInvoiceReminders, runPaymentIntentReminders } from "./reminders";
 
 /** With Redis, the sweeper only takes rows that have waited this long past their retry time. */
@@ -43,7 +44,7 @@ export function createEmailWorker(options: { prefix?: string; maxAttempts?: numb
   return worker;
 }
 
-export type ScheduledTask = "invoice-reminders" | "payment-intent-reminders" | "delivery-sweep" | "risk-review-sweep" | "refund-verification-sweep";
+export type ScheduledTask = "invoice-reminders" | "payment-intent-reminders" | "delivery-sweep" | "risk-review-sweep" | "refund-verification-sweep" | "webhook-delivery";
 
 export async function runScheduledTask(task: ScheduledTask, staleAfterMs = 0): Promise<unknown> {
   switch (task) {
@@ -57,6 +58,8 @@ export async function runScheduledTask(task: ScheduledTask, staleAfterMs = 0): P
       return runRiskReviewSweep();
     case "refund-verification-sweep":
       return runRefundVerificationSweep();
+    case "webhook-delivery":
+      return runWebhookDeliverySweep();
   }
 }
 
@@ -77,6 +80,7 @@ async function startBullWorkers(): Promise<void> {
   await schedulerQueue.upsertJobScheduler("delivery-sweep", { every: 5 * 60 * 1000 }, { name: "delivery-sweep" });
   await schedulerQueue.upsertJobScheduler("risk-review-sweep", { every: 60 * 60 * 1000 }, { name: "risk-review-sweep" });
   await schedulerQueue.upsertJobScheduler("refund-verification-sweep", { every: 5 * 60 * 1000 }, { name: "refund-verification-sweep" });
+  await schedulerQueue.upsertJobScheduler("webhook-delivery", { every: 30 * 1000 }, { name: "webhook-delivery" });
 
   const scheduler = new Worker(
     SCHEDULER_QUEUE,
@@ -114,6 +118,7 @@ function startInlineTimers(): void {
   every("invoice-reminders", 60 * 60 * 1000);
   every("risk-review-sweep", 60 * 60 * 1000);
   every("refund-verification-sweep", 5 * 60 * 1000);
+  every("webhook-delivery", 30 * 1000);
 }
 
 /** Starts email delivery and reminder jobs. NOTIFICATION_WORKERS=off leaves them to `pnpm worker`. */

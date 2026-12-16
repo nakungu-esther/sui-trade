@@ -8,6 +8,7 @@ import type { RequestMeta } from "../../lib/http";
 import { scanDocument } from "../../lib/malware-scanner";
 import { prisma, type Db } from "../../lib/prisma";
 import { contentMatchesType, MAX_DOCUMENT_BYTES } from "../businesses/verification.service";
+import { merchantEvents } from "../developer/merchant-events";
 import { notificationEvents } from "../notifications/events";
 import { assertNoConflict, isEligibleReviewer, memberBusinessIds } from "../risk/reviewers";
 import { businessesWithPermission, loadPayment, memberRole, requireMember, toRefundablePayment, verifiedPaymentProblem, type Viewer } from "./payments";
@@ -152,6 +153,7 @@ export async function openDispute(input: CreateDisputeInput, viewer: Viewer, met
     throw error;
   }
   notificationEvents.disputeOpened(disputeId);
+  merchantEvents.disputeOpened(disputeId);
   return getDispute(disputeId, viewer);
 }
 

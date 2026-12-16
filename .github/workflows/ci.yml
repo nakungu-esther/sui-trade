@@ -52,8 +52,29 @@ jobs:
         run: |
           curl -fsSL https://github.com/MystenLabs/sui/releases/download/testnet-v1.72.1/sui-testnet-v1.72.1-ubuntu-x86_64.tgz | tar -xz
           echo "$PWD" >> "$GITHUB_PATH"
-      - run: sui move build --lint --path contracts/suitrade
-      - run: sui move test --path contracts/suitrade
+      # Building needs no wallet. Without a client config the CLI generates a keypair and prints its
+      # recovery phrase into the log, so write a keyless testnet config first.
+      - name: Configure Sui CLI without keys
+        run: |
+          mkdir -p "$HOME/.sui/sui_config"
+          cat > "$HOME/.sui/sui_config/client.yaml" <<EOF
+          ---
+          keystore:
+            File: $HOME/.sui/sui_config/sui.keystore
+          envs:
+            - alias: testnet
+              rpc: "https://fullnode.testnet.sui.io:443"
+              ws: ~
+              basic_auth: ~
+          active_env: testnet
+          active_address: ~
+          EOF
+          echo "[]" > "$HOME/.sui/sui_config/sui.keystore"
+      # The Sui CLI on Windows writes dependency subdirs with backslashes, which Linux cannot resolve.
+      - name: Normalise Move.lock paths
+        run: sed -i 's#\\#/#g' contracts/suitrade/Move.lock
+      - run: sui move build --lint --path contracts/suitrade < /dev/null
+      - run: sui move test --path contracts/suitrade < /dev/null
 
   images:
     runs-on: ubuntu-latest

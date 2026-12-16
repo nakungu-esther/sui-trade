@@ -68,9 +68,12 @@ export type WebhookDeliveryStatus = (typeof webhookDeliveryStatuses)[number];
 export const webhookEndpointStatuses = ["ACTIVE", "DISABLED"] as const;
 export type WebhookEndpointStatus = (typeof webhookEndpointStatuses)[number];
 
-/** Sandbox scenarios that create SIMULATED records in the sandbox business and emit their events. */
+/**
+ * Sandbox scenarios. Each emits one SIMULATED event about a sandbox invoice. They do not create
+ * payment or settlement records and do not change the invoice: there is no payments core yet, and a
+ * simulated payout must never look like a real one. settlement.completed is deliberately absent.
+ */
 export const sandboxScenarios = [
-  "invoice.issued",
   "invoice.paid",
   "payment.pending",
   "payment.confirmed",

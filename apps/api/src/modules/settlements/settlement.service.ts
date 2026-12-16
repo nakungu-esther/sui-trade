@@ -5,6 +5,7 @@ import { payoutProvider } from "../../lib/payout/provider";
 import { prisma } from "../../lib/prisma";
 import { createQuote, useQuote } from "../exchange/quote.service";
 import { scaledRate } from "../exchange/rate.service";
+import { merchantEvents } from "../developer/merchant-events";
 import { notificationEvents } from "../notifications/events";
 import { assessQuietly } from "../risk/assessment.service";
 import { authorizePayout } from "../risk/payout-gate";
@@ -161,6 +162,7 @@ export async function requestSettlement(
     return updated;
   });
   notificationEvents.settlementRequested(settlement.id);
+  merchantEvents.settlementQuoted(settlement.id);
   // Recorded now so reviewers see it before anyone tries to submit the payout. A failure here leaves
   // no assessment, which the payout gate treats as a hold, not as clear.
   await assessQuietly({ type: "PAYOUT", settlementId: settlement.id });
@@ -221,6 +223,7 @@ export async function submitSettlement(settlementId: string, actorUserId: string
     return tx.settlement.findUniqueOrThrow({ where: { id: settlementId } });
   });
   notificationEvents.settlementProcessing(settlementId);
+  merchantEvents.settlementProcessing(settlementId);
   return updated;
 }
 
@@ -259,7 +262,12 @@ export async function recordPayoutResult(
     });
     return tx.settlement.findUniqueOrThrow({ where: { id: settlementId } });
   });
-  if (result.outcome === "COMPLETED") notificationEvents.settlementCompleted(settlementId);
-  else notificationEvents.settlementFailed(settlementId);
+  if (result.outcome === "COMPLETED") {
+    notificationEvents.settlementCompleted(settlementId);
+    merchantEvents.settlementCompleted(settlementId);
+  } else {
+    notificationEvents.settlementFailed(settlementId);
+    merchantEvents.settlementFailed(settlementId);
+  }
   return updated;
 }

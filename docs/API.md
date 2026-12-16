@@ -189,6 +189,42 @@ Error codes:
 
 The settlement service now also refuses with `REFUND_IN_PROGRESS`, `PAYMENT_FULLY_REFUNDED`, `REFUNDS_CHANGED` and `SETTLEMENT_AMOUNT_STALE`.
 
+## Merchant API (v1) and developer portal
+
+The public merchant API is mounted at `/api/v1` and authenticated with API keys only
+(`Authorization: Bearer sk_test_…`); session cookies are ignored there. It is described by
+`GET /api/v1/openapi.json` (OpenAPI 3.1). Full reference: [MERCHANT_API.md](MERCHANT_API.md).
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/api/v1/business/profile` | `business:read` |
+| POST, GET | `/api/v1/invoices` | `invoices:write`, `invoices:read` |
+| GET | `/api/v1/invoices/:id` | `invoices:read` |
+| POST | `/api/v1/invoices/:id/issue` | `invoices:write` |
+| POST, GET | `/api/v1/payment-links` | `payment_links:write`, `payment_links:read` |
+| GET | `/api/v1/payment-links/:id` | `payment_links:read` |
+| GET | `/api/v1/payments`, `/api/v1/payments/:id` | `payments:read` |
+| GET | `/api/v1/settlements`, `/api/v1/settlements/:id` | `settlements:read` |
+
+Developer portal routes (session, CSRF, `developer:manage` for owners and administrators), all under
+`/api/developer/businesses/:businessId`:
+
+- `GET /overview`, `POST /sandbox`, `GET /sandbox/invoices`, `POST /sandbox/simulate`;
+- `GET|POST /api-keys`, `POST /api-keys/:keyId/revoke`, `POST /api-keys/:keyId/rotate`;
+- `GET|POST /webhook-endpoints`, `PATCH /webhook-endpoints/:endpointId`, `POST /webhook-endpoints/:endpointId/rotate-secret`, `POST /webhook-endpoints/:endpointId/test`;
+- `GET /webhook-deliveries`, `GET /webhook-deliveries/:deliveryId`, `POST /webhook-deliveries/:deliveryId/retry`;
+- `GET /usage?hours=`.
+
+Platform administrators: `GET /api/admin/developer/monitoring?hours=`.
+
+Error codes: `API_KEY_MISSING`, `API_KEY_INVALID`, `API_KEY_REVOKED`, `API_KEY_EXPIRED` (401);
+`LIVE_KEYS_DISABLED`, `INSUFFICIENT_PERMISSION`, `LIVE_MODE_DISABLED` (403); `TOO_MANY_KEYS`,
+`API_KEY_ALREADY_REVOKED`, `API_KEY_NOT_ACTIVE`, `TOO_MANY_ENDPOINTS`, `ENDPOINT_DISABLED`,
+`DELIVERY_NOT_RETRYABLE`, `SANDBOX_NOT_CREATED`, `INVOICE_NOT_ISSUED` (409); `WEBHOOK_URL_NOT_ALLOWED`,
+`INVALID_EXPIRY` (422); `RATE_LIMITED` (429). See also [API_KEY_SECURITY.md](API_KEY_SECURITY.md),
+[WEBHOOKS.md](WEBHOOKS.md), [WEBHOOK_SIGNATURES.md](WEBHOOK_SIGNATURES.md) and
+[DEVELOPER_SANDBOX.md](DEVELOPER_SANDBOX.md).
+
 ## Planned
 
 These routes are not mounted. They will be added with the module that can enforce them:

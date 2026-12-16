@@ -9,7 +9,9 @@ import {
   Bell,
   Building2,
   FileText,
+  Code2,
   Coins,
+  Activity,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -46,6 +48,7 @@ const navigation = [
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/team", label: "Team", icon: Users },
+  { href: "/dashboard/developers", label: "Developers", icon: Code2 },
   { href: "/notifications", label: "Notifications", icon: Bell },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -129,6 +132,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             Reviews
+          </Link>
+        </li>
+      ) : null}
+      {user.platformRole === "PLATFORM_ADMIN" ? (
+        <li>
+          <Link
+            href="/dashboard/developers/monitoring"
+            aria-current={pathname === "/dashboard/developers/monitoring" ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
+              pathname === "/dashboard/developers/monitoring" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+            )}
+          >
+            <Activity className="h-4 w-4" aria-hidden="true" />
+            API monitoring
           </Link>
         </li>
       ) : null}

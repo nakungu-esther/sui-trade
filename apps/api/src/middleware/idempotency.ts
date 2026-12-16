@@ -49,13 +49,14 @@ async function handleIdempotency(req: Request, res: Response, next: NextFunction
   if (!KEY_PATTERN.test(key)) {
     throw new AppError(400, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key must be 8 to 128 letters, numbers, underscores, or hyphens");
   }
-  if (!req.user) {
+  // Merchant API keys share one scope per business, so a retry with a rotated key still replays.
+  const actorKey = req.apiKey ? `business:${req.apiKey.businessId}` : req.user ? `user:${req.user.id}` : null;
+  if (!actorKey) {
     throw new AppError(401, "UNAUTHENTICATED", "Authentication required");
   }
 
   const method = req.method;
   const path = requestPath(req);
-  const actorKey = `user:${req.user.id}`;
   const requestHash = hashIdempotentRequest(method, path, req.body);
   const where = { actorKey_key_method_path: { actorKey, key, method, path } };
 

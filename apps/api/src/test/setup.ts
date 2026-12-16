@@ -23,6 +23,9 @@ process.env.SCREENING_PROVIDER = "mock";
 process.env.REFUND_PROVIDER = "mock";
 process.env.WALLET_RISK_PROVIDER = "mock";
 process.env.EXCHANGE_QUOTE_FEE_BPS = "0";
+process.env.WEBHOOK_SECRET_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+process.env.WEBHOOK_ALLOW_PRIVATE_TARGETS = "true";
+process.env.LIVE_API_KEYS_ENABLED = "false";
 process.env.VERIFICATION_WEBHOOK_SECRET = "test-webhook-secret-0123456789abcdef";
 
 // Background notification work must finish before the next test truncates the tables.
@@ -36,6 +39,10 @@ afterEach(async () => {
   await settlePasswordResets();
   await settleEmailVerifications();
   await drainNotificationEvents();
+  const { drainMerchantEvents } = await import("../modules/developer/merchant-events");
+  const { drainApiUsageWrites } = await import("../modules/developer/api-auth");
+  await drainMerchantEvents();
+  await drainApiUsageWrites();
   setEmailProvider(null);
 });
 

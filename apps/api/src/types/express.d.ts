@@ -9,6 +9,14 @@ declare global {
       sessionId?: string;
       businessId?: string;
       businessRole?: BusinessRole;
+      /** Set by authenticateApiKey on /api/v1 routes. Never set together with user. */
+      apiKey?: {
+        id: string;
+        businessId: string;
+        prefix: string;
+        environment: "TEST" | "LIVE";
+        permissions: string[];
+      };
     }
   }
 }

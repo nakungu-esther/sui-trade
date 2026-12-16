@@ -17,16 +17,17 @@ import { AppError, isUniqueViolation } from "../../lib/errors";
 import type { RequestMeta } from "../../lib/http";
 import { prisma } from "../../lib/prisma";
 import { sha256 } from "../../lib/tokens";
+import { merchantEvents } from "../developer/merchant-events";
 import { notificationEvents } from "../notifications/events";
 
 const TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
-const invoiceInclude = {
+export const invoiceInclude = {
   business: { select: { businessName: true, country: true } },
   items: { orderBy: { position: "asc" as const } },
 } satisfies Prisma.InvoiceInclude;
 
-type InvoiceWithItems = Prisma.InvoiceGetPayload<{ include: typeof invoiceInclude }>;
+export type InvoiceWithItems = Prisma.InvoiceGetPayload<{ include: typeof invoiceInclude }>;
 
 function dateOnly(value: Date): string {
   return value.toISOString().slice(0, 10);
@@ -141,7 +142,7 @@ async function requireInvoiceAccess(userId: string, businessId: string, permissi
   }
 }
 
-async function expireIfDue(invoice: InvoiceWithItems): Promise<InvoiceWithItems> {
+export async function expireIfDue(invoice: InvoiceWithItems): Promise<InvoiceWithItems> {
   if (invoice.status !== "ISSUED" || invoice.dueAt >= new Date()) return invoice;
   assertTransition("invoice", invoiceTransitions, invoice.status, "EXPIRED");
   return prisma.invoice.update({
@@ -156,15 +157,38 @@ function newToken() {
   return { token, publicTokenHash: sha256(token) };
 }
 
+/**
+ * Who is acting: a signed-in member, or a merchant API key. An API key has no user, so the audit log
+ * records the key's id and public prefix instead.
+ */
+export type InvoiceActor = { userId: string } | { userId: null; apiKeyId: string; keyPrefix: string };
+
+function actorAudit(actor: InvoiceActor) {
+  return actor.userId === null
+    ? { actorUserId: null, via: { apiKeyId: actor.apiKeyId, keyPrefix: actor.keyPrefix } }
+    : { actorUserId: actor.userId, via: {} };
+}
+
 export async function createInvoice(userId: string, input: InvoiceBody, meta: RequestMeta) {
   await requireInvoiceAccess(userId, input.businessId, "invoice:manage");
+  return createInvoiceForBusiness(input.businessId, input, { userId }, meta);
+}
+
+/** The one place invoices are created. Callers check access first (membership or API key scope). */
+export async function createInvoiceForBusiness(
+  businessId: string,
+  input: UpdateInvoiceBody,
+  actor: InvoiceActor,
+  meta: RequestMeta,
+): Promise<InvoiceRecord> {
   const quoted = await quote(input);
+  const { actorUserId, via } = actorAudit(actor);
   const link = newToken();
   try {
     const invoice = await prisma.$transaction(async (tx) => {
       const created = await tx.invoice.create({
         data: {
-          businessId: input.businessId,
+          businessId,
           invoiceNumber: input.invoiceNumber,
           buyerName: input.buyerName,
           buyerEmail: input.buyerEmail,
@@ -189,16 +213,18 @@ export async function createInvoice(userId: string, input: InvoiceBody, meta: Re
       });
       await tx.auditLog.create({
         data: {
-          actorUserId: userId,
+          actorUserId,
           action: "invoice.create",
           entityType: "invoice",
           entityId: created.id,
-          metadata: { businessId: input.businessId, invoiceNumber: input.invoiceNumber },
+          businessId,
+          metadata: { businessId, invoiceNumber: input.invoiceNumber, ...via },
           ipAddress: meta.ipAddress,
         },
       });
       return created;
     });
+    merchantEvents.invoiceCreated(invoice.id);
     return toRecord(invoice, link);
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -314,6 +340,19 @@ async function changeStatus(
   meta: RequestMeta,
 ) {
   const current = await loadManaged(userId, invoiceId, "invoice:manage");
+  return applyStatusChange(current, to, { userId }, meta);
+}
+
+/** Issues an invoice for an API key. The caller has already scoped the invoice to the key's business. */
+export async function issueInvoiceForBusiness(businessId: string, invoiceId: string, actor: InvoiceActor, meta: RequestMeta) {
+  const found = await prisma.invoice.findFirst({ where: { id: invoiceId, businessId }, include: invoiceInclude });
+  if (!found) throw new AppError(404, "NOT_FOUND", "Invoice not found");
+  return applyStatusChange(await expireIfDue(found), "ISSUED", actor, meta);
+}
+
+async function applyStatusChange(current: InvoiceWithItems, to: "ISSUED" | "CANCELLED", actor: InvoiceActor, meta: RequestMeta) {
+  const invoiceId = current.id;
+  const { actorUserId, via } = actorAudit(actor);
   try {
     assertTransition("invoice", invoiceTransitions, current.status, to);
   } catch (error) {
@@ -337,19 +376,22 @@ async function changeStatus(
     });
     await tx.auditLog.create({
       data: {
-        actorUserId: userId,
+        actorUserId,
         action: to === "ISSUED" ? "invoice.issue" : "invoice.cancel",
         entityType: "invoice",
         entityId: invoiceId,
-        metadata: { businessId: current.businessId, from: current.status, to },
+        businessId: current.businessId,
+        metadata: { businessId: current.businessId, from: current.status, to, ...via },
         ipAddress: meta.ipAddress,
       },
     });
     return updated;
   });
   // After commit, in the background. A notification problem never undoes the status change.
-  if (to === "ISSUED") notificationEvents.invoiceIssued(invoiceId);
-  else notificationEvents.invoiceCancelled(invoiceId);
+  if (to === "ISSUED") {
+    notificationEvents.invoiceIssued(invoiceId);
+    merchantEvents.invoiceIssued(invoiceId);
+  } else notificationEvents.invoiceCancelled(invoiceId);
   return toRecord(invoice, link);
 }
 
