@@ -1,0 +1,53 @@
+# Manual deployment. Never runs on push.
+#
+# Production approval: configure the "staging" and "production" GitHub environments with required
+# reviewers (Settings > Environments). A job that targets an environment waits until a reviewer
+# approves it. The production job also needs the staging job to have succeeded for the same commit.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Commit SHA whose CI-built images should be deployed"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+      - name: Readiness and deploy to staging
+        env:
+          VERSION: ${{ inputs.version }}
+          DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+        run: |
+          echo "Deploy ${VERSION} to staging with infrastructure/deploy/deploy.sh."
+          echo "This step is a placeholder until a hosting target is chosen; it deploys nothing."
+
+  production:
+    runs-on: ubuntu-latest
+    needs: staging
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+      - name: Deploy to production (after required reviewer approval)
+        env:
+          VERSION: ${{ inputs.version }}
+          DEPLOY_HOST: ${{ secrets.PRODUCTION_DEPLOY_HOST }}
+        run: |
+          echo "Deploy ${VERSION} to production with infrastructure/deploy/deploy.sh."
+          echo "This step is a placeholder until a hosting target is chosen; it deploys nothing."

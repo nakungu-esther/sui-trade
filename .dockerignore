@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/.next
+**/dist
+**/generated
+**/coverage
+.git
+.env
+.env.*
+!.env.example
+*.log
+agent-tools
+terminals

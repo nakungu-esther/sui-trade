@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-ring: var(--ring);
+}
+
+:root {
+  --background: #f3efe6;
+  --foreground: #142033;
+  --card: #fffdf8;
+  --primary: #0e3d4c;
+  --primary-foreground: #f6f1e6;
+  --muted: #ebe4d4;
+  --muted-foreground: #5e564b;
+  --border: #e0d5c3;
+  --accent: #b86a3d;
+  --accent-foreground: #fffaf3;
+  --destructive: #9d2c2c;
+  --success: #1f7a4d;
+  --warning: #8a5a12;
+  --ring: #0e3d4c;
+  color-scheme: light;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+::selection {
+  background: #0e3d4c;
+  color: #f6f1e6;
+}

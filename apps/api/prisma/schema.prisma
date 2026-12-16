@@ -1,0 +1,1280 @@
+// SuiTrade Africa
+// Amounts are BigInt minor or base units. Do not add Float columns for money.
+// Wallet rows store public addresses only. Never add seed phrases or private keys.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PlatformRole {
+  USER
+  RISK_REVIEWER
+  PLATFORM_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum BusinessRole {
+  OWNER
+  ADMINISTRATOR
+  FINANCE_OFFICER
+  BUYER
+}
+
+enum BusinessVerificationStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  REQUIRES_MORE_INFORMATION
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  CONFIRMING
+  CONFIRMED
+  FAILED
+  EXPIRED
+}
+
+enum SettlementStatus {
+  NOT_REQUESTED
+  QUOTE_PENDING
+  QUOTED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ChainExecutionStatus {
+  SUCCESS
+  FAILURE
+}
+
+model User {
+  id                      String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName                String                @map("full_name")
+  email                   String                @unique
+  passwordHash            String                @map("password_hash")
+  status                  UserStatus            @default(ACTIVE)
+  platformRole            PlatformRole          @default(USER) @map("platform_role")
+  passwordChangedAt       DateTime?             @map("password_changed_at") @db.Timestamptz(6)
+  emailVerifiedAt         DateTime?             @map("email_verified_at") @db.Timestamptz(6)
+  deactivatedAt           DateTime?             @map("deactivated_at") @db.Timestamptz(6)
+  createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  riskRulesCreated        RiskRule[]            @relation("RiskRuleCreator")
+  riskRulesUpdated        RiskRule[]            @relation("RiskRuleUpdater")
+  screeningsRequested     ScreeningResult[]     @relation("ScreeningRequester")
+  screeningsReviewed      ScreeningResult[]     @relation("ScreeningReviewer")
+  riskAssessments         RiskAssessment[]      @relation("RiskAssessmentTrigger")
+  riskAlertsAssigned      RiskAlert[]           @relation("RiskAlertAssignee")
+  riskAlertsResolved      RiskAlert[]           @relation("RiskAlertResolver")
+  riskCasesAssigned       RiskCase[]            @relation("RiskCaseReviewer")
+  riskCasesDecided        RiskCase[]            @relation("RiskCaseDecider")
+  riskCasesOpened         RiskCase[]            @relation("RiskCaseOpener")
+  riskCaseHistory         RiskCaseHistory[]     @relation("RiskCaseActor")
+  disputesOpened          Dispute[]             @relation("DisputeOpener")
+  disputesAssigned        Dispute[]             @relation("DisputeReviewer")
+  disputesResolved        Dispute[]             @relation("DisputeResolver")
+  disputeEvidence         DisputeEvidence[]     @relation("DisputeEvidenceUploader")
+  disputeEvents           DisputeEvent[]        @relation("DisputeEventActor")
+  refundsInitiated        Refund[]              @relation("RefundInitiator")
+  refundsApproved         Refund[]              @relation("RefundApprover")
+  refundsPlatformApproved Refund[]              @relation("RefundPlatformApprover")
+  refundsRejected         Refund[]              @relation("RefundRejecter")
+  refundsCancelled        Refund[]              @relation("RefundCanceller")
+  refundHistory           RefundStatusHistory[] @relation("RefundHistoryActor")
+
+  sessions                Session[]
+  ownedBusinesses         Business[]                  @relation("BusinessOwner")
+  memberships             BusinessMember[]
+  invitationsSent         BusinessInvitation[]        @relation("InvitationSender")
+  verificationsSubmitted  BusinessVerification[]      @relation("VerificationSubmitter")
+  verificationsReviewed   BusinessVerification[]      @relation("VerificationReviewer")
+  notifications           Notification[]
+  notificationPreference  NotificationPreference?
+  auditLogs               AuditLog[]                  @relation("AuditActor")
+  passwordResetTokens     PasswordResetToken[]
+  assetsVerified          SupportedAsset[]            @relation("AssetVerifier")
+  platformFlagsUpdated    PlatformFlag[]
+  emailVerificationTokens EmailVerificationToken[]
+  documentsUploaded       VerificationDocument[]      @relation("DocumentUploader")
+  verificationEvents      BusinessVerificationEvent[]
+  ownersCreated           BusinessOwner[]
+  ownerHistory            BusinessOwnerHistory[]
+  currenciesUpdated       Currency[]                  @relation("CurrencyUpdater")
+  ratesCreated            ExchangeRate[]              @relation("RateCreator")
+  ratesRevoked            ExchangeRate[]              @relation("RateRevoker")
+  quotesCreated           ExchangeQuote[]             @relation("QuoteCreator")
+
+  @@index([status])
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Business {
+  id                    String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId               String                     @map("owner_id") @db.Uuid
+  businessName          String                     @map("business_name")
+  legalName             String                     @map("legal_name")
+  tradingName           String?                    @map("trading_name")
+  registrationNumber    String?                    @unique @map("registration_number")
+  country               String                     @map("country_code") @db.Char(2)
+  businessType          String                     @map("business_type")
+  taxId                 String?                    @map("tax_id")
+  email                 String?
+  phone                 String?
+  addressLine           String?                    @map("address_line")
+  city                  String?
+  website               String?
+  description           String?
+  verificationStatus    BusinessVerificationStatus @default(NOT_STARTED) @map("verification_status")
+  industry              String?
+  operatingCountries    String[]                   @default([]) @map("operating_countries") @db.Char(2)
+  expectedMonthlyVolume String?                    @map("expected_monthly_volume")
+  mainActivities        String?                    @map("main_activities")
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  screeningResults      ScreeningResult[]
+  riskAssessments       RiskAssessment[]
+  riskAlerts            RiskAlert[]
+  riskCases             RiskCase[]
+  disputes              Dispute[]
+  refunds               Refund[]
+
+  owner              User                          @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members            BusinessMember[]
+  invitations        BusinessInvitation[]
+  verifications      BusinessVerification[]
+  wallets            Wallet[]
+  invoices           Invoice[]
+  paymentIntents     PaymentIntent[]
+  payments           Payment[]
+  settlements        Settlement[]
+  notifications      Notification[]
+  documents          VerificationDocument[]
+  verificationEvents BusinessVerificationEvent[]
+  owners             BusinessOwner[]
+  providerSessions   VerificationProviderSession[]
+  exchangeQuotes     ExchangeQuote[]
+
+  @@index([ownerId])
+  @@index([country])
+  @@index([verificationStatus])
+  @@map("businesses")
+}
+
+model BusinessMember {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String       @map("business_id") @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  role       BusinessRole
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, userId])
+  @@index([userId])
+  @@index([businessId, role])
+  @@map("business_members")
+}
+
+/// Public Sui address linked to a business. Store the address only. Never add a private key or seed phrase.
+model Wallet {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  walletAddress String   @map("wallet_address")
+  network       String
+  label         String?
+  isPrimary     Boolean  @default(false) @map("is_primary")
+  isVerified    Boolean  @default(false) @map("is_verified")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business   Business                      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  intents    PaymentIntent[]
+  challenges WalletVerificationChallenge[]
+
+  @@unique([walletAddress, network])
+  @@index([businessId])
+  @@map("wallets")
+}
+
+/// A pending invitation keeps pendingEmail set. Accepted and declined rows clear it so the same person can be invited again.
+model BusinessInvitation {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId      String       @map("business_id") @db.Uuid
+  email           String
+  pendingEmail    String?      @map("pending_email")
+  role            BusinessRole
+  tokenHash       String       @unique @map("token_hash")
+  expiresAt       DateTime     @map("expires_at") @db.Timestamptz(6)
+  acceptedAt      DateTime?    @map("accepted_at") @db.Timestamptz(6)
+  declinedAt      DateTime?    @map("declined_at") @db.Timestamptz(6)
+  invitedByUserId String       @map("invited_by_user_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invitedBy User     @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, pendingEmail])
+  @@index([email])
+  @@index([businessId])
+  @@map("business_invitations")
+}
+
+/// A review record. Submitting one does not mark the business verified.
+model BusinessVerification {
+  id                   String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId           String                     @map("business_id") @db.Uuid
+  status               BusinessVerificationStatus
+  registrationNumber   String?                    @map("registration_number")
+  businessAddress      String                     @map("business_address")
+  contactEmail         String                     @map("contact_email")
+  contactPhone         String                     @map("contact_phone")
+  website              String?
+  description          String?
+  submittedByUserId    String                     @map("submitted_by_user_id") @db.Uuid
+  reviewerUserId       String?                    @map("reviewer_user_id") @db.Uuid
+  reviewedAt           DateTime?                  @map("reviewed_at") @db.Timestamptz(6)
+  rejectionReason      String?                    @map("rejection_reason")
+  requestedInformation String?                    @map("requested_information")
+  reviewStartedAt      DateTime?                  @map("review_started_at") @db.Timestamptz(6)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business    Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  submittedBy User                        @relation("VerificationSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  reviewer    User?                       @relation("VerificationReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+  documents   VerificationDocument[]
+  events      BusinessVerificationEvent[]
+
+  @@index([businessId, createdAt])
+  @@index([status])
+  @@map("business_verifications")
+}
+
+/// Private document reference. storageKey is never returned by the API.
+model VerificationDocument {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  verificationId   String?   @map("verification_id") @db.Uuid
+  businessId       String    @map("business_id") @db.Uuid
+  category         String    @default("OTHER")
+  scanStatus       String    @default("NOT_SCANNED") @map("scan_status")
+  uploadedByUserId String?   @map("uploaded_by_user_id") @db.Uuid
+  fileName         String    @map("file_name")
+  contentType      String    @map("content_type")
+  storageKey       String    @map("storage_key")
+  sizeBytes        Int?      @map("size_bytes")
+  sha256           String?
+  uploadedAt       DateTime? @map("uploaded_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  verification BusinessVerification? @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  business     Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  uploadedBy   User?                 @relation("DocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([verificationId])
+  @@index([businessId])
+  @@map("verification_documents")
+}
+
+/// The nonce is returned once and only its hash is stored.
+model WalletVerificationChallenge {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  walletId   String    @map("wallet_id") @db.Uuid
+  nonceHash  String    @unique @map("nonce_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, expiresAt])
+  @@map("wallet_verification_challenges")
+}
+
+model Invoice {
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId           String        @map("business_id") @db.Uuid
+  invoiceNumber        String        @map("invoice_number")
+  status               InvoiceStatus @default(DRAFT)
+  buyerName            String        @map("buyer_name")
+  buyerEmail           String        @map("buyer_email")
+  buyerCompany         String?       @map("buyer_company")
+  buyerCountry         String        @map("buyer_country") @db.Char(2)
+  buyerAddress         String?       @map("buyer_address")
+  issueDate            DateTime      @map("issue_date") @db.Date
+  currency             String        @db.Char(3)
+  currencyDecimals     Int           @map("currency_decimals")
+  subtotalMinor        BigInt        @map("subtotal_minor")
+  taxMinor             BigInt        @default(0) @map("tax_minor")
+  discountMinor        BigInt        @default(0) @map("discount_minor")
+  totalMinor           BigInt        @map("total_minor")
+  paymentTerms         String?       @map("payment_terms")
+  dueAt                DateTime      @map("due_at") @db.Timestamptz(6)
+  notes                String?
+  /// SHA-256 of the public link token. The raw token is returned once and never stored.
+  publicTokenHash      String        @unique @map("public_token_hash")
+  publicTokenExpiresAt DateTime?     @map("public_token_expires_at") @db.Timestamptz(6)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cancelledAt          DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  items          InvoiceItem[]
+  paymentIntents PaymentIntent[]
+  payments       Payment[]
+  exchangeQuotes ExchangeQuote[]
+  disputes       Dispute[]
+
+  @@unique([businessId, invoiceNumber])
+  @@index([businessId, status])
+  @@index([status, dueAt])
+  @@index([businessId, buyerName])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceId       String   @map("invoice_id") @db.Uuid
+  description     String
+  quantity        Decimal  @db.Decimal(18, 6)
+  unitAmountMinor BigInt   @map("unit_amount_minor")
+  lineTotalMinor  BigInt   @map("line_total_minor")
+  position        Int
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model SupportedAsset {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  symbol                String
+  tokenType             String    @map("token_type")
+  network               String
+  decimals              Int
+  isActive              Boolean   @default(true) @map("is_active")
+  /// Set only after a person checked the issuer and package id. Required for Mainnet use.
+  verifiedAt            DateTime? @map("verified_at") @db.Timestamptz(6)
+  verifiedByUserId      String?   @map("verified_by_user_id") @db.Uuid
+  verificationReference String?   @map("verification_reference")
+  /// Registry currency this asset is priced as, set by an operator. Never inferred from the symbol.
+  currencyCode          String?   @map("currency_code") @db.VarChar(10)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  intents    PaymentIntent[]
+  verifiedBy User?           @relation("AssetVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+  currency   Currency?       @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+
+  @@unique([tokenType, network])
+  @@index([network, isActive])
+  @@map("supported_assets")
+}
+
+model PaymentIntent {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceId          String        @map("invoice_id") @db.Uuid
+  businessId         String        @map("business_id") @db.Uuid
+  walletId           String        @map("wallet_id") @db.Uuid
+  supportedAssetId   String?       @map("supported_asset_id") @db.Uuid
+  recipientAddress   String        @map("recipient_address")
+  tokenType          String        @map("token_type")
+  network            String
+  decimals           Int
+  expectedAmountBase BigInt        @map("expected_amount_base")
+  status             PaymentStatus @default(CREATED)
+  expiresAt          DateTime      @map("expires_at") @db.Timestamptz(6)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  invoice        Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  wallet         Wallet          @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  supportedAsset SupportedAsset? @relation(fields: [supportedAssetId], references: [id], onDelete: Restrict)
+  payments       Payment[]
+
+  @@index([invoiceId])
+  @@index([businessId, status])
+  @@index([status, expiresAt])
+  @@map("payment_intents")
+}
+
+model Payment {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference        String            @unique
+  paymentIntentId  String            @map("payment_intent_id") @db.Uuid
+  businessId       String            @map("business_id") @db.Uuid
+  invoiceId        String            @map("invoice_id") @db.Uuid
+  status           PaymentStatus     @default(CREATED)
+  amountBase       BigInt            @map("amount_base")
+  senderAddress    String?           @map("sender_address")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  confirmedAt      DateTime?         @map("confirmed_at") @db.Timestamptz(6)
+  screeningResults ScreeningResult[]
+  riskAssessments  RiskAssessment[]
+  riskAlerts       RiskAlert[]
+  disputes         Dispute[]
+  refunds          Refund[]
+
+  paymentIntent         PaymentIntent          @relation(fields: [paymentIntentId], references: [id], onDelete: Restrict)
+  business              Business               @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  invoice               Invoice                @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  blockchainTransaction BlockchainTransaction?
+  settlement            Settlement?
+  statusHistory         PaymentStatusHistory[]
+
+  @@index([businessId, status])
+  @@index([invoiceId])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model PaymentStatusHistory {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId  String         @map("payment_id") @db.Uuid
+  fromStatus PaymentStatus? @map("from_status")
+  toStatus   PaymentStatus  @map("to_status")
+  reason     String?
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, createdAt])
+  @@map("payment_status_history")
+}
+
+model BlockchainTransaction {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId        String               @unique @map("payment_id") @db.Uuid
+  digest           String               @unique
+  network          String
+  checkpoint       BigInt?
+  executionStatus  ChainExecutionStatus @map("execution_status")
+  senderAddress    String               @map("sender_address")
+  recipientAddress String               @map("recipient_address")
+  tokenType        String               @map("token_type")
+  amountBase       BigInt               @map("amount_base")
+  verifiedPayload  Json                 @map("verified_payload")
+  verifiedAt       DateTime             @map("verified_at") @db.Timestamptz(6)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([network])
+  @@map("blockchain_transactions")
+}
+
+model Settlement {
+  id                   String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId            String           @unique @map("payment_id") @db.Uuid
+  businessId           String           @map("business_id") @db.Uuid
+  status               SettlementStatus @default(NOT_REQUESTED)
+  sourceAsset          String           @map("source_asset")
+  sourceAmountBase     BigInt           @map("source_amount_base")
+  payoutCurrency       String?          @map("payout_currency") @db.Char(3)
+  payoutDecimals       Int?             @map("payout_decimals")
+  rateNumerator        BigInt?          @map("rate_numerator")
+  rateDenominator      BigInt?          @map("rate_denominator")
+  estimatedPayoutMinor BigInt?          @map("estimated_payout_minor")
+  providerFeeMinor     BigInt?          @map("provider_fee_minor")
+  expectedPayoutMinor  BigInt?          @map("expected_payout_minor")
+  provider             String           @default("unconfigured")
+  providerReference    String?          @map("provider_reference")
+  simulated            Boolean          @default(false)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  completedAt          DateTime?        @map("completed_at") @db.Timestamptz(6)
+  invoiceCurrency      String?          @map("invoice_currency") @db.Char(3)
+  invoiceAmountMinor   BigInt?          @map("invoice_amount_minor")
+  exchangeQuoteId      String?          @unique @map("exchange_quote_id") @db.Uuid
+  netPayoutMinor       BigInt?          @map("net_payout_minor")
+  riskAssessments      RiskAssessment[]
+  riskAlerts           RiskAlert[]
+
+  payment       Payment                   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  exchangeQuote ExchangeQuote?            @relation(fields: [exchangeQuoteId], references: [id], onDelete: Restrict)
+  business      Business                  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  statusHistory SettlementStatusHistory[]
+
+  @@index([businessId, status])
+  @@index([status])
+  @@map("settlements")
+}
+
+model SettlementStatusHistory {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  settlementId String            @map("settlement_id") @db.Uuid
+  fromStatus   SettlementStatus? @map("from_status")
+  toStatus     SettlementStatus  @map("to_status")
+  reason       String?
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  settlement Settlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+
+  @@index([settlementId, createdAt])
+  @@map("settlement_status_history")
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
+/// IN_APP rows are DELIVERED when created. EMAIL-only rows follow their email delivery.
+enum NotificationStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+/// SKIPPED means nothing was sent, for example no email provider is configured or the account is inactive.
+enum NotificationDeliveryStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// One row per recipient per event. eventKey makes repeated events and scheduler runs idempotent.
+model Notification {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String              @map("user_id") @db.Uuid
+  businessId    String?             @map("business_id") @db.Uuid
+  type          String
+  title         String
+  message       String
+  channel       NotificationChannel @default(IN_APP)
+  status        NotificationStatus  @default(DELIVERED)
+  referenceType String?             @map("reference_type")
+  referenceId   String?             @map("reference_id")
+  eventKey      String              @map("event_key")
+  readAt        DateTime?           @map("read_at") @db.Timestamptz(6)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business   Business?              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@unique([userId, eventKey])
+  @@index([userId, readAt])
+  @@index([userId, channel, createdAt(sort: Desc)])
+  @@index([userId, type])
+  @@index([businessId])
+  @@index([referenceType, referenceId])
+  @@map("notifications")
+}
+
+/// Missing row means every option is on and the time zone is UTC.
+model NotificationPreference {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId               String   @unique @map("user_id") @db.Uuid
+  emailEnabled         Boolean  @default(true) @map("email_enabled")
+  inAppEnabled         Boolean  @default(true) @map("in_app_enabled")
+  paymentAlerts        Boolean  @default(true) @map("payment_alerts")
+  invoiceAlerts        Boolean  @default(true) @map("invoice_alerts")
+  settlementAlerts     Boolean  @default(true) @map("settlement_alerts")
+  reconciliationAlerts Boolean  @default(true) @map("reconciliation_alerts")
+  securityAlerts       Boolean  @default(true) @map("security_alerts")
+  timezone             String   @default("UTC")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+/// One outbound attempt series per notification and channel. The recipient address is read from users at send time.
+model NotificationDelivery {
+  id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  notificationId    String                     @map("notification_id") @db.Uuid
+  channel           NotificationChannel
+  provider          String
+  providerReference String?                    @map("provider_reference")
+  status            NotificationDeliveryStatus @default(QUEUED)
+  attemptCount      Int                        @default(0) @map("attempt_count")
+  lastAttemptAt     DateTime?                  @map("last_attempt_at") @db.Timestamptz(6)
+  nextAttemptAt     DateTime                   @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  /// Lease held by the worker sending this row, so two workers cannot send it twice.
+  lockedUntil       DateTime?                  @map("locked_until") @db.Timestamptz(6)
+  failureReason     String?                    @map("failure_reason")
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([status, nextAttemptAt])
+  @@map("notification_deliveries")
+}
+
+model AuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  metadata    Json?
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  requestId   String?  @map("request_id")
+  /// No foreign key: audit rows outlive the business they describe.
+  businessId  String?  @map("business_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([businessId, createdAt])
+  @@index([requestId])
+  @@map("audit_logs")
+}
+
+/// Per-email sign-in failure counter. key_hash is a SHA-256 of the normalized email.
+model LoginThrottle {
+  keyHash         String    @id @map("key_hash")
+  failures        Int       @default(0)
+  windowStartedAt DateTime  @default(now()) @map("window_started_at") @db.Timestamptz(6)
+  lockedUntil     DateTime? @map("locked_until") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([updatedAt])
+  @@map("login_throttles")
+}
+
+/// Only the token hash is stored. Single use.
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  ipAddress String?   @map("ip_address")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model IdempotencyKey {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorKey     String   @map("actor_key")
+  key          String
+  method       String
+  path         String
+  requestHash  String   @map("request_hash")
+  statusCode   Int      @map("status_code")
+  responseBody Json     @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([actorKey, key, method, path])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+/// Runtime switches flipped by platform administrators without a deploy.
+model PlatformFlag {
+  key             String   @id
+  engaged         Boolean
+  reason          String?
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  updatedBy User? @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("platform_flags")
+}
+
+/// Single-use email verification tokens. Only the hash is stored.
+model EmailVerificationToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+/// Every verification status change, by whom and why.
+model BusinessVerificationEvent {
+  id             String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId     String                      @map("business_id") @db.Uuid
+  verificationId String?                     @map("verification_id") @db.Uuid
+  fromStatus     BusinessVerificationStatus? @map("from_status")
+  toStatus       BusinessVerificationStatus  @map("to_status")
+  actorUserId    String?                     @map("actor_user_id") @db.Uuid
+  actorType      String                      @map("actor_type")
+  note           String?
+  createdAt      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  business     Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  verification BusinessVerification? @relation(fields: [verificationId], references: [id], onDelete: SetNull)
+  actor        User?                 @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@map("business_verification_events")
+}
+
+/// Directors, shareholders, signatories and beneficial owners. Sensitive: owners, administrators and reviewers only.
+model BusinessOwner {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId           String    @map("business_id") @db.Uuid
+  fullName             String    @map("full_name")
+  roles                String[]
+  ownershipBasisPoints Int?      @map("ownership_basis_points")
+  countryOfResidence   String?   @map("country_of_residence") @db.Char(2)
+  isBeneficialOwner    Boolean   @default(false) @map("is_beneficial_owner")
+  createdByUserId      String?   @map("created_by_user_id") @db.Uuid
+  removedAt            DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business  Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdBy User?                  @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  history   BusinessOwnerHistory[]
+
+  @@index([businessId])
+  @@map("business_owners")
+}
+
+model BusinessOwnerHistory {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId     String   @map("owner_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  action      String
+  snapshot    Json
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  owner BusinessOwner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  actor User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt], map: "business_owner_history_business_id_idx")
+  @@map("business_owner_history")
+}
+
+/// A session with an identity or business verification provider. simulated=true for the mock provider.
+model VerificationProviderSession {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId        String   @map("business_id") @db.Uuid
+  provider          String
+  externalReference String   @map("external_reference")
+  status            String
+  simulated         Boolean
+  resultSummary     String?  @map("result_summary")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalReference])
+  @@index([businessId])
+  @@map("verification_provider_sessions")
+}
+
+/// Webhook deliveries already seen, so a redelivery is not processed twice.
+model WebhookEvent {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider    String
+  eventId     String    @map("event_id")
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  @@unique([provider, eventId])
+  @@map("webhook_events")
+}
+
+model Currency {
+  code            String   @id @db.VarChar(10)
+  name            String
+  symbol          String
+  decimals        Int
+  /// FIAT or DIGITAL
+  type            String
+  enabled         Boolean  @default(true)
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  updatedBy       User?            @relation("CurrencyUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  ratesAsBase     ExchangeRate[]   @relation("RateBase")
+  ratesAsQuote    ExchangeRate[]   @relation("RateQuote")
+  quotesAsSource  ExchangeQuote[]  @relation("QuoteSource")
+  quotesAsTarget  ExchangeQuote[]  @relation("QuoteTarget")
+  supportedAssets SupportedAsset[]
+
+  @@map("currencies")
+}
+
+/// Values are immutable (database trigger). Only revocation is allowed.
+model ExchangeRate {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  baseCurrency     String    @map("base_currency") @db.VarChar(10)
+  quoteCurrency    String    @map("quote_currency") @db.VarChar(10)
+  rate             Decimal   @db.Decimal(38, 18)
+  provider         String
+  simulated        Boolean
+  sourceReference  String?   @map("source_reference")
+  effectiveAt      DateTime  @map("effective_at") @db.Timestamptz(6)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  status           String    @default("ACTIVE")
+  createdByUserId  String?   @map("created_by_user_id") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedByUserId  String?   @map("revoked_by_user_id") @db.Uuid
+  revocationReason String?   @map("revocation_reason")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  base      Currency        @relation("RateBase", fields: [baseCurrency], references: [code], onDelete: Restrict)
+  quote     Currency        @relation("RateQuote", fields: [quoteCurrency], references: [code], onDelete: Restrict)
+  createdBy User?           @relation("RateCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  revokedBy User?           @relation("RateRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  quotes    ExchangeQuote[]
+
+  @@index([baseCurrency, quoteCurrency, effectiveAt(sort: Desc)], map: "exchange_rates_pair_effective_idx")
+  @@map("exchange_rates")
+}
+
+/// Quoted values are immutable (database trigger). A quote is used at most once.
+model ExchangeQuote {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  createdByUserId   String?   @map("created_by_user_id") @db.Uuid
+  /// PREVIEW, PAYMENT or PAYOUT
+  purpose           String
+  invoiceId         String?   @map("invoice_id") @db.Uuid
+  sourceCurrency    String    @map("source_currency") @db.VarChar(10)
+  sourceDecimals    Int       @map("source_decimals")
+  targetCurrency    String    @map("target_currency") @db.VarChar(10)
+  targetDecimals    Int       @map("target_decimals")
+  sourceAmountMinor BigInt    @map("source_amount_minor")
+  exchangeRateId    String    @map("exchange_rate_id") @db.Uuid
+  rate              Decimal   @db.Decimal(38, 18)
+  rateEffectiveAt   DateTime  @map("rate_effective_at") @db.Timestamptz(6)
+  targetAmountMinor BigInt    @map("target_amount_minor")
+  feeBasisPoints    Int       @map("fee_basis_points")
+  feeAmountMinor    BigInt    @map("fee_amount_minor")
+  totalAmountMinor  BigInt    @map("total_amount_minor")
+  provider          String
+  simulated         Boolean
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  /// ACTIVE, USED or CANCELLED. An ACTIVE quote past expires_at is reported as EXPIRED.
+  status            String    @default("ACTIVE")
+  usedAt            DateTime? @map("used_at") @db.Timestamptz(6)
+  usedFor           String?   @map("used_for")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  business     Business     @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("QuoteCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  invoice      Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  source       Currency     @relation("QuoteSource", fields: [sourceCurrency], references: [code], onDelete: Restrict)
+  target       Currency     @relation("QuoteTarget", fields: [targetCurrency], references: [code], onDelete: Restrict)
+  exchangeRate ExchangeRate @relation(fields: [exchangeRateId], references: [id], onDelete: Restrict)
+  settlement   Settlement?
+
+  @@index([businessId, createdAt(sort: Desc)], map: "exchange_quotes_business_created_idx")
+  @@index([invoiceId], map: "exchange_quotes_invoice_idx")
+  @@map("exchange_quotes")
+}
+
+/// Configurable monitoring rule. Disabled, never deleted. Changes bump version and are audited.
+model RiskRule {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ruleName        String   @unique(map: "risk_rules_rule_name_key") @map("rule_name")
+  description     String
+  /// One of the rule types in @suitrade/shared ruleTypes. Cannot change after creation.
+  ruleType        String   @map("rule_type")
+  /// Validated against the rule type's schema before every save.
+  configuration   Json
+  severity        String
+  scoreWeight     Int      @map("score_weight")
+  enabled         Boolean  @default(true)
+  version         Int      @default(1)
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy User?       @relation("RiskRuleCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy User?       @relation("RiskRuleUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  alerts    RiskAlert[]
+
+  @@map("risk_rules")
+}
+
+/// Sanctions screening and wallet-risk results as the provider returned them. Restricted to risk reviewers.
+model ScreeningResult {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId        String?   @map("business_id") @db.Uuid
+  /// BUSINESS, BENEFICIAL_OWNER, WALLET or TRANSACTION
+  subjectType       String    @map("subject_type")
+  subjectId         String?   @map("subject_id") @db.Uuid
+  subjectLabel      String    @map("subject_label")
+  paymentId         String?   @map("payment_id") @db.Uuid
+  /// SANCTIONS or WALLET_RISK
+  checkType         String    @map("check_type")
+  provider          String
+  simulated         Boolean
+  /// CLEAR, POTENTIAL_MATCH, INCONCLUSIVE or UNAVAILABLE. A provider never reports a confirmed match.
+  outcome           String
+  providerReference String?   @map("provider_reference")
+  summary           String
+  details           Json      @default("{}")
+  screenedAt        DateTime  @map("screened_at") @db.Timestamptz(6)
+  requestedByUserId String?   @map("requested_by_user_id") @db.Uuid
+  /// CONFIRMED_MATCH or FALSE_POSITIVE, set once by a reviewer.
+  reviewDecision    String?   @map("review_decision")
+  reviewReason      String?   @map("review_reason")
+  reviewedByUserId  String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  business    Business?   @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  payment     Payment?    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  requestedBy User?       @relation("ScreeningRequester", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  reviewedBy  User?       @relation("ScreeningReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  alerts      RiskAlert[]
+
+  @@index([businessId, checkType, screenedAt(sort: Desc)], map: "screening_results_business_idx")
+  @@index([subjectLabel, checkType, screenedAt(sort: Desc)], map: "screening_results_subject_idx")
+  @@index([screenedAt(sort: Desc)], map: "screening_results_screened_idx")
+  @@map("screening_results")
+}
+
+/// Explainable risk assessment. Results are immutable; reassessment writes a new row.
+model RiskAssessment {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId        String   @map("business_id") @db.Uuid
+  /// BUSINESS, PAYMENT, PAYOUT or WALLET
+  assessmentType    String   @map("assessment_type")
+  paymentId         String?  @map("payment_id") @db.Uuid
+  settlementId      String?  @map("settlement_id") @db.Uuid
+  walletAddress     String?  @map("wallet_address")
+  riskScore         Int      @map("risk_score")
+  riskLevel         String   @map("risk_level")
+  riskFactors       Json     @map("risk_factors")
+  incompleteChecks  Json     @default("[]") @map("incomplete_checks")
+  thresholds        Json
+  assessmentStatus  String   @map("assessment_status")
+  supersedesId      String?  @map("supersedes_id") @db.Uuid
+  /// SYSTEM or REVIEWER
+  triggeredBy       String   @default("SYSTEM") @map("triggered_by")
+  triggeredByUserId String?  @map("triggered_by_user_id") @db.Uuid
+  reason            String?
+  assessedAt        DateTime @map("assessed_at") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  payment         Payment?         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  settlement      Settlement?      @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  supersedes      RiskAssessment?  @relation("RiskReassessment", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy    RiskAssessment[] @relation("RiskReassessment")
+  triggeredByUser User?            @relation("RiskAssessmentTrigger", fields: [triggeredByUserId], references: [id], onDelete: SetNull)
+  alerts          RiskAlert[]
+
+  @@index([businessId, assessedAt(sort: Desc)], map: "risk_assessments_business_idx")
+  @@index([paymentId, assessedAt(sort: Desc)], map: "risk_assessments_payment_idx")
+  @@index([settlementId, assessedAt(sort: Desc)], map: "risk_assessments_settlement_idx")
+  @@index([assessedAt(sort: Desc)], map: "risk_assessments_assessed_idx")
+  @@map("risk_assessments")
+}
+
+/// A matter for review. An alert is not a finding of wrongdoing.
+model RiskAlert {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  assessmentId      String?   @map("assessment_id") @db.Uuid
+  paymentId         String?   @map("payment_id") @db.Uuid
+  settlementId      String?   @map("settlement_id") @db.Uuid
+  screeningResultId String?   @map("screening_result_id") @db.Uuid
+  ruleId            String?   @map("rule_id") @db.Uuid
+  alertType         String    @map("alert_type")
+  severity          String
+  description       String
+  /// OPEN, UNDER_REVIEW, RESOLVED or FALSE_POSITIVE
+  status            String    @default("OPEN")
+  /// One open alert per key (partial unique index in the migration).
+  dedupeKey         String    @map("dedupe_key")
+  assignedToUserId  String?   @map("assigned_to_user_id") @db.Uuid
+  resolvedAt        DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolvedByUserId  String?   @map("resolved_by_user_id") @db.Uuid
+  resolutionReason  String?   @map("resolution_reason")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  assessment      RiskAssessment?  @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  payment         Payment?         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  settlement      Settlement?      @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  screeningResult ScreeningResult? @relation(fields: [screeningResultId], references: [id], onDelete: Restrict)
+  rule            RiskRule?        @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  assignedTo      User?            @relation("RiskAlertAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  resolvedBy      User?            @relation("RiskAlertResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  riskCase        RiskCase?
+
+  @@index([businessId, status], map: "risk_alerts_business_idx")
+  @@index([status, severity, createdAt(sort: Desc)], map: "risk_alerts_status_idx")
+  @@index([paymentId], map: "risk_alerts_payment_idx")
+  @@map("risk_alerts")
+}
+
+model RiskCase {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId         String    @map("business_id") @db.Uuid
+  alertId            String    @unique(map: "risk_cases_alert_id_key") @map("alert_id") @db.Uuid
+  /// UNDER_REVIEW, ESCALATED, RESOLVED, FALSE_POSITIVE or CLOSED
+  caseStatus         String    @default("UNDER_REVIEW") @map("case_status")
+  assignedReviewerId String?   @map("assigned_reviewer_id") @db.Uuid
+  reviewNotes        String?   @map("review_notes")
+  /// CLEARED, FALSE_POSITIVE, RESTRICTED or REFERRED. None of them moves funds.
+  decision           String?
+  decisionReason     String?   @map("decision_reason")
+  decidedByUserId    String?   @map("decided_by_user_id") @db.Uuid
+  decidedAt          DateTime? @map("decided_at") @db.Timestamptz(6)
+  dueAt              DateTime  @map("due_at") @db.Timestamptz(6)
+  overdueNotifiedAt  DateTime? @map("overdue_notified_at") @db.Timestamptz(6)
+  openedByUserId     String?   @map("opened_by_user_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  alert            RiskAlert         @relation(fields: [alertId], references: [id], onDelete: Restrict)
+  assignedReviewer User?             @relation("RiskCaseReviewer", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
+  decidedBy        User?             @relation("RiskCaseDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+  openedBy         User?             @relation("RiskCaseOpener", fields: [openedByUserId], references: [id], onDelete: SetNull)
+  history          RiskCaseHistory[]
+
+  @@index([caseStatus, dueAt], map: "risk_cases_status_idx")
+  @@index([businessId, createdAt(sort: Desc)], map: "risk_cases_business_idx")
+  @@index([assignedReviewerId, caseStatus], map: "risk_cases_reviewer_idx")
+  @@map("risk_cases")
+}
+
+/// Append-only (database trigger).
+model RiskCaseHistory {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId         String   @map("case_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
+  action         String
+  previousStatus String?  @map("previous_status")
+  newStatus      String?  @map("new_status")
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  riskCase RiskCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  actor    User?    @relation("RiskCaseActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([caseId, createdAt], map: "risk_case_history_case_idx")
+  @@map("risk_case_history")
+}
+
+/// A merchant's dispute about a verified payment. Decisions never move funds.
+model Dispute {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId         String    @map("business_id") @db.Uuid
+  paymentId          String    @map("payment_id") @db.Uuid
+  invoiceId          String?   @map("invoice_id") @db.Uuid
+  disputeReference   String    @unique @map("dispute_reference")
+  disputeType        String    @map("dispute_type")
+  description        String
+  status             String    @default("OPEN")
+  priority           String    @default("NORMAL")
+  openedByUserId     String?   @map("opened_by_user_id") @db.Uuid
+  assignedReviewerId String?   @map("assigned_reviewer_id") @db.Uuid
+  resolution         String?
+  resolutionNotes    String?   @map("resolution_notes")
+  resolvedByUserId   String?   @map("resolved_by_user_id") @db.Uuid
+  openedAt           DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+  closedAt           DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  payment          Payment           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  invoice          Invoice?          @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  openedBy         User?             @relation("DisputeOpener", fields: [openedByUserId], references: [id], onDelete: SetNull)
+  assignedReviewer User?             @relation("DisputeReviewer", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
+  resolvedBy       User?             @relation("DisputeResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  evidence         DisputeEvidence[]
+  events           DisputeEvent[]
+  refunds          Refund[]
+
+  @@index([businessId, openedAt(sort: Desc)], map: "disputes_business_idx")
+  @@index([status, openedAt(sort: Desc)], map: "disputes_status_idx")
+  @@index([assignedReviewerId, status], map: "disputes_reviewer_idx")
+  @@index([paymentId], map: "disputes_payment_idx")
+  @@map("disputes")
+}
+
+/// Evidence lives in private document storage. fileReference is an opaque key, never a URL.
+model DisputeEvidence {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  disputeId          String   @map("dispute_id") @db.Uuid
+  uploadedByUserId   String?  @map("uploaded_by_user_id") @db.Uuid
+  uploadedByReviewer Boolean  @default(false) @map("uploaded_by_reviewer")
+  fileReference      String   @unique @map("file_reference")
+  fileName           String   @map("file_name")
+  fileType           String   @map("file_type")
+  sizeBytes          Int      @map("size_bytes")
+  sha256             String   @db.Char(64)
+  scanStatus         String   @map("scan_status")
+  uploadedAt         DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+
+  dispute    Dispute @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  uploadedBy User?   @relation("DisputeEvidenceUploader", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([disputeId, uploadedAt], map: "dispute_evidence_dispute_idx")
+  @@map("dispute_evidence")
+}
+
+/// Append-only dispute history. INTERNAL entries are never shown to merchants.
+model DisputeEvent {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  disputeId   String   @map("dispute_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  kind        String
+  visibility  String
+  fromStatus  String?  @map("from_status")
+  toStatus    String?  @map("to_status")
+  message     String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  dispute Dispute @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  actor   User?   @relation("DisputeEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([disputeId, createdAt], map: "dispute_events_dispute_idx")
+  @@map("dispute_events")
+}
+
+/// A refund is a new outgoing transaction signed by the merchant's own wallet. It is never a
+/// reversal of the original payment and never a reversal of a fiat payout.
+model Refund {
+  id                          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId                  String    @map("business_id") @db.Uuid
+  paymentId                   String    @map("payment_id") @db.Uuid
+  disputeId                   String?   @map("dispute_id") @db.Uuid
+  refundReference             String    @unique @map("refund_reference")
+  refundType                  String    @map("refund_type")
+  amountBase                  BigInt    @map("amount_base")
+  currency                    String?   @db.VarChar(10)
+  assetType                   String    @map("asset_type")
+  network                     String
+  decimals                    Int
+  sourceAddress               String    @map("source_address")
+  destinationAddress          String    @map("destination_address")
+  destinationIsOriginalSender Boolean   @map("destination_is_original_sender")
+  reason                      String
+  status                      String    @default("REQUESTED")
+  initiatedByUserId           String?   @map("initiated_by_user_id") @db.Uuid
+  approvedByUserId            String?   @map("approved_by_user_id") @db.Uuid
+  approvedAt                  DateTime? @map("approved_at") @db.Timestamptz(6)
+  platformApprovalRequired    Boolean   @map("platform_approval_required")
+  platformApprovedByUserId    String?   @map("platform_approved_by_user_id") @db.Uuid
+  platformApprovedAt          DateTime? @map("platform_approved_at") @db.Timestamptz(6)
+  rejectedByUserId            String?   @map("rejected_by_user_id") @db.Uuid
+  rejectionReason             String?   @map("rejection_reason")
+  cancelledByUserId           String?   @map("cancelled_by_user_id") @db.Uuid
+  provider                    String?
+  providerReference           String?   @map("provider_reference")
+  simulated                   Boolean   @default(false)
+  blockchainTransactionDigest String?   @unique @map("blockchain_transaction_digest")
+  blockchainCheckpoint        String?   @map("blockchain_checkpoint")
+  verifiedAt                  DateTime? @map("verified_at") @db.Timestamptz(6)
+  failureReason               String?   @map("failure_reason")
+  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  completedAt                 DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  business         Business              @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  payment          Payment               @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  dispute          Dispute?              @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  initiatedBy      User?                 @relation("RefundInitiator", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
+  approvedBy       User?                 @relation("RefundApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  platformApprover User?                 @relation("RefundPlatformApprover", fields: [platformApprovedByUserId], references: [id], onDelete: SetNull)
+  rejectedBy       User?                 @relation("RefundRejecter", fields: [rejectedByUserId], references: [id], onDelete: SetNull)
+  cancelledBy      User?                 @relation("RefundCanceller", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  statusHistory    RefundStatusHistory[]
+
+  @@index([businessId, createdAt(sort: Desc)], map: "refunds_business_idx")
+  @@index([paymentId, status], map: "refunds_payment_idx")
+  @@index([status, createdAt(sort: Desc)], map: "refunds_status_idx")
+  @@map("refunds")
+}
+
+model RefundStatusHistory {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  refundId    String   @map("refund_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  fromStatus  String?  @map("from_status")
+  toStatus    String   @map("to_status")
+  reason      String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  actor  User?  @relation("RefundHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([refundId, createdAt], map: "refund_status_history_refund_idx")
+  @@map("refund_status_history")
+}

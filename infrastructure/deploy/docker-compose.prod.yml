@@ -1,0 +1,58 @@
+# Production-shaped stack for a single host or for staging. Managed PostgreSQL and Redis are
+# preferred in production; the database here has no published port.
+#
+#   cp infrastructure/deploy/production.env.example /secure/path/suitrade.env   # fill in, chmod 600
+#   docker compose -f infrastructure/deploy/docker-compose.prod.yml --env-file /secure/path/suitrade.env run --rm migrate
+#   docker compose -f infrastructure/deploy/docker-compose.prod.yml --env-file /secure/path/suitrade.env up -d api worker web
+#
+# The migrate job runs `prisma migrate deploy` only. Nothing here resets or drops a database.
+name: suitrade
+
+x-app: &app
+  env_file: ${SUITRADE_ENV_FILE:-/etc/suitrade/suitrade.env}
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  migrate:
+    <<: *app
+    image: ${REGISTRY:-suitrade}/migrate:${VERSION:?set VERSION to the reviewed image tag}
+    restart: "no"
+    read_only: false
+    profiles: ["release"]
+
+  api:
+    <<: *app
+    image: ${REGISTRY:-suitrade}/api:${VERSION:?set VERSION to the reviewed image tag}
+    environment:
+      NOTIFICATION_WORKERS: "off"
+    volumes:
+      - documents:/app/.private-documents
+    ports:
+      - "127.0.0.1:4000:4000"
+
+  worker:
+    <<: *app
+    image: ${REGISTRY:-suitrade}/worker:${VERSION:?set VERSION to the reviewed image tag}
+    environment:
+      NOTIFICATION_WORKERS: "inline"
+    volumes:
+      - documents:/app/.private-documents
+
+  web:
+    <<: *app
+    image: ${REGISTRY:-suitrade}/web:${VERSION:?set VERSION to the reviewed image tag}
+    environment:
+      API_URL: http://api:4000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [api]
+
+volumes:
+  documents:
