@@ -22,6 +22,20 @@ Run API instances with `NOTIFICATION_WORKERS=off` and one or more worker contain
 
 `GET /api/platform/status` shows the environment, network, contract ids, payment availability and usable assets. It is read only; nothing the browser sends changes it.
 
+## Client addresses and rate limits
+
+Sign-in, registration and password reset are rate limited per client address, and the API reads that address from `X-Forwarded-For`. The browser never reaches the API directly: the web container forwards `/api/*`, and it is the only place a client address is decided.
+
+- The web container drops every address header the client sent (`X-Forwarded-For`, `Forwarded`, `X-Real-IP` and similar) and forwards one address: the one written by the outermost trusted reverse proxy. `WEB_TRUSTED_PROXY_HOPS` is the number of reverse proxies in front of it that append to `X-Forwarded-For` or overwrite it.
+- The API runs with `TRUST_PROXY=true`, which trusts exactly one hop: the web container.
+- The API port must be reachable only from the web container. Anything that can call the API directly can choose its own address. The production compose file publishes it on `127.0.0.1` only.
+
+With `WEB_TRUSTED_PROXY_HOPS=0` no address is forwarded, and every client shares one limit. That is safe but fits only local development.
+
+## Page protection
+
+`apps/web/src/proxy.ts` (Next.js Proxy) checks the session with `GET /api/auth/me` before any protected page renders. Signed-out visitors are redirected to `/login?next=<path>`. If the API cannot be reached, protected pages return 503 rather than rendering. The web container holds no signing secret. The API still checks the session and permissions on every data request.
+
 ## Readiness
 
 ```bash

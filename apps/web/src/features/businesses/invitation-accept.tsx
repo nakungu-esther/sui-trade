@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
@@ -10,11 +10,14 @@ import { Card } from "@/components/ui/card";
 export function InvitationAccept() {
   const params = useSearchParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const token = params.get("token") ?? "";
   const accept = useMutation({
     mutationFn: () => api<{ businessId: string }>("/api/invitations/accept", { method: "POST", body: JSON.stringify({ token }) }),
     onSuccess: (result) => {
       toast.success("Invitation accepted");
+      // The business selector and menu read this list.
+      void queryClient.invalidateQueries({ queryKey: ["businesses"] });
       router.push(`/businesses/${result.businessId}`);
     },
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "The invitation could not be accepted"),

@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
+import { authPageHref, homeHref } from "@/lib/redirects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +19,8 @@ function FieldError({ message }: { message?: string }) {
   return <p className="text-sm text-destructive">{message}</p>;
 }
 
-export function LoginForm() {
+/** `next` is the page to return to after signing in. The page passes it already checked by safeNextPath. */
+export function LoginForm({ next = null }: { next?: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export function LoginForm() {
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify(values) });
       await queryClient.invalidateQueries({ queryKey: ["me"] });
-      router.push("/dashboard");
+      router.replace(homeHref(next));
     } catch (error) {
       const message = error instanceof ApiError ? error.message : "Sign-in failed";
       setFormError(message);
@@ -66,7 +68,7 @@ export function LoginForm() {
       </Button>
       <p className="text-sm text-muted-foreground">
         New to SuiTrade?{" "}
-        <Link href="/register" className="font-medium text-primary underline-offset-4 hover:underline">
+        <Link href={authPageHref("/register", next)} className="font-medium text-primary underline-offset-4 hover:underline">
           Create an account
         </Link>
       </p>
@@ -74,7 +76,7 @@ export function LoginForm() {
   );
 }
 
-export function RegisterForm() {
+export function RegisterForm({ next = null }: { next?: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
@@ -96,7 +98,7 @@ export function RegisterForm() {
       });
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       toast.success("Account created");
-      router.push("/dashboard");
+      router.replace(homeHref(next));
     } catch (error) {
       const message = error instanceof ApiError ? error.message : "Registration failed";
       setFormError(message);
@@ -136,7 +138,7 @@ export function RegisterForm() {
       </Button>
       <p className="text-sm text-muted-foreground">
         Already registered?{" "}
-        <Link href="/login" className="font-medium text-primary underline-offset-4 hover:underline">
+        <Link href={authPageHref("/login", next)} className="font-medium text-primary underline-offset-4 hover:underline">
           Sign in
         </Link>
       </p>

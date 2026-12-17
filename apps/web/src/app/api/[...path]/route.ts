@@ -1,8 +1,7 @@
 import type { NextRequest } from "next/server";
+import { trustedProxyHops, upstreamRequestHeaders } from "@/lib/forwarded";
 
 export const dynamic = "force-dynamic";
-
-const HOP_BY_HOP = new Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive"]);
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
@@ -10,10 +9,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const destination = new URL(`/api/${path.join("/")}`, apiUrl);
   destination.search = request.nextUrl.search;
 
-  const headers = new Headers();
-  request.headers.forEach((value, key) => {
-    if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value);
-  });
+  // Client-supplied address headers are never passed on: see lib/forwarded.ts.
+  const headers = upstreamRequestHeaders(request.headers, trustedProxyHops(process.env.WEB_TRUSTED_PROXY_HOPS));
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const upstream = await fetch(destination, {

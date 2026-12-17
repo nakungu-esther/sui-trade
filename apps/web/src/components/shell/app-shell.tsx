@@ -3,74 +3,65 @@
 import type { AuthSession } from "@suitrade/types";
 import { platformRoleLabels } from "@suitrade/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowLeftRight,
-  BarChart3,
-  Bell,
-  Building2,
-  FileText,
-  Code2,
-  Coins,
-  Activity,
-  Landmark,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  MessageSquareWarning,
-  Undo2,
-  Users,
-  Wallet,
-  X,
-} from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { isActive, visibleNavigation } from "@/lib/navigation";
+import { landingPathFor, loginHref } from "@/lib/redirects";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ActiveBusinessProvider, BusinessSelector, useActiveBusiness } from "@/features/businesses/active-business";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 
-const navigation = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/businesses", label: "Businesses", icon: Building2 },
-  { href: "/invoices", label: "Invoices", icon: FileText },
-  { href: "/payments", label: "Payments", icon: Wallet },
-  { href: "/settlements", label: "Settlements", icon: Landmark },
-  { href: "/disputes", label: "Disputes", icon: MessageSquareWarning },
-  { href: "/refunds", label: "Refunds", icon: Undo2 },
-  { href: "/exchange-rates", label: "Exchange rates", icon: Coins },
-  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
-  { href: "/reports", label: "Reports", icon: BarChart3 },
-  { href: "/team", label: "Team", icon: Users },
-  { href: "/dashboard/developers", label: "Developers", icon: Code2 },
-  { href: "/notifications", label: "Notifications", icon: Bell },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
+function ShellSkeleton() {
+  return (
+    <div className="min-h-screen bg-background p-6">
+      <div className="mx-auto grid max-w-6xl gap-4 md:grid-cols-[16rem_1fr]">
+        <Skeleton className="h-80" />
+        <Skeleton className="h-80" />
+      </div>
+    </div>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
   const session = useQuery({
     queryKey: ["me"],
     queryFn: () => api<AuthSession>("/api/auth/me"),
   });
 
   useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
+    // Come back to this page after signing in. loginHref drops anything that is not a safe local path.
+    if (session.isError) router.replace(loginHref(`${window.location.pathname}${window.location.search}`));
+  }, [router, session.isError]);
+
+  if (session.isLoading) return <ShellSkeleton />;
+  if (!session.data) return null;
+
+  return (
+    <ActiveBusinessProvider userId={session.data.user.id}>
+      <ShellFrame user={session.data.user}>{children}</ShellFrame>
+    </ActiveBusinessProvider>
+  );
+}
+
+function ShellFrame({ user, children }: { user: AuthSession["user"]; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const { ready, permissions } = useActiveBusiness();
 
   useEffect(() => {
-    if (session.isError) router.replace("/login");
-  }, [router, session.isError]);
+    setMenuOpen(false);
+  }, [pathname]);
 
   async function logout() {
     setLoggingOut(true);
@@ -85,24 +76,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-  if (session.isLoading) {
-    return (
-      <div className="min-h-screen bg-background p-6">
-        <div className="mx-auto grid max-w-6xl gap-4 md:grid-cols-[16rem_1fr]">
-          <Skeleton className="h-80" />
-          <Skeleton className="h-80" />
-        </div>
-      </div>
-    );
-  }
+  if (!ready) return <ShellSkeleton />;
 
-  if (!session.data) return null;
-  const user = session.data.user;
-
+  const items = visibleNavigation({ platformRole: user.platformRole, permissions });
+  // The logo goes to the workspace this role lands on after signing in.
+  const workspaceHref = landingPathFor(user.platformRole);
   const links = (
     <ul className="space-y-1">
-      {navigation.map((item) => {
-        const active = pathname === item.href;
+      {items.map((item) => {
+        const active = isActive(item, pathname);
         const Icon = item.icon;
         return (
           <li key={item.href}>
@@ -120,58 +102,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </li>
         );
       })}
-      {user.platformRole === "PLATFORM_ADMIN" ? (
-        <li>
-          <Link
-            href="/reviews"
-            aria-current={pathname === "/reviews" ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
-              pathname === "/reviews" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
-            )}
-          >
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            Reviews
-          </Link>
-        </li>
-      ) : null}
-      {user.platformRole === "PLATFORM_ADMIN" ? (
-        <li>
-          <Link
-            href="/dashboard/developers/monitoring"
-            aria-current={pathname === "/dashboard/developers/monitoring" ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
-              pathname === "/dashboard/developers/monitoring" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
-            )}
-          >
-            <Activity className="h-4 w-4" aria-hidden="true" />
-            API monitoring
-          </Link>
-        </li>
-      ) : null}
-      {user.platformRole === "RISK_REVIEWER" || user.platformRole === "PLATFORM_ADMIN" ? (
-        <li>
-          <Link
-            href="/risk"
-            aria-current={pathname.startsWith("/risk") ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
-              pathname.startsWith("/risk") ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
-            )}
-          >
-            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-            Risk review
-          </Link>
-        </li>
-      ) : null}
     </ul>
   );
 
   return (
     <div className="min-h-screen bg-background">
       <header className="flex items-center justify-between border-b border-border bg-card px-4 py-3 lg:hidden">
-        <Link href="/dashboard" className="font-serif text-xl">
+        <Link href={workspaceHref} className="font-serif text-xl">
           SuiTrade
         </Link>
         <div className="flex items-center gap-2">
@@ -189,7 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ) : null}
       <div className="mx-auto grid max-w-7xl lg:grid-cols-[16.5rem_1fr]">
         <aside className="sticky top-0 hidden h-screen flex-col border-r border-border bg-card px-4 py-6 lg:flex">
-          <Link href="/dashboard" className="px-3">
+          <Link href={workspaceHref} className="px-3">
             <span className="font-serif text-2xl">SuiTrade</span>
             <span className="mt-1 block text-xs uppercase tracking-[0.16em] text-accent">Africa</span>
           </Link>
@@ -203,7 +140,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
         <div className="min-w-0">
-          <div className="flex items-center justify-end gap-2 border-b border-border bg-card/80 px-4 py-3 sm:px-8">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border bg-card/80 px-4 py-3 sm:px-8">
+            <BusinessSelector className="mr-auto" />
             <NotificationBell className="hidden lg:block" />
             <Dialog>
               <DialogTrigger asChild>

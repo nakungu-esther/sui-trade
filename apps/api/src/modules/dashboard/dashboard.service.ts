@@ -1,14 +1,34 @@
-import { buildDailyCounts, formatMinorUnits } from "@suitrade/shared";
+import { buildDailyCounts, formatMinorUnits, roleHasPermission, type BusinessPermission, type BusinessRole } from "@suitrade/shared";
 import type { DashboardSummary, PublicUser, RecentTransaction } from "@suitrade/types";
+import { AppError } from "../../lib/errors";
 import { prisma } from "../../lib/prisma";
 import { countUnread } from "../notifications/notification.service";
 
 const ACTIVITY_DAYS = 14;
 
-type Scope = { mode: "platform" } | { mode: "account"; ids: string[] };
+/** Each figure on the dashboard needs the business permission for the records it counts. */
+const INVOICE_PERMISSION: BusinessPermission = "invoice:view";
+const PAYMENT_PERMISSION: BusinessPermission = "payment:view";
+const SETTLEMENT_PERMISSION: BusinessPermission = "settlement:view";
 
-export async function getDashboardSummary(user: PublicUser): Promise<DashboardSummary> {
-  const scope = await resolveScope(user);
+type BusinessFilter = { businessId?: { in: string[] } };
+
+/**
+ * Platform administrators see platform totals. Everyone else sees, per figure, only businesses
+ * where their membership role grants the matching permission. Membership alone is not enough:
+ * a role without payment:view must not learn payment counts or amounts through the dashboard.
+ */
+type Scope =
+  | { mode: "platform" }
+  | { mode: "account" | "business"; businessId: string | null; invoices: string[]; payments: string[]; settlements: string[] };
+
+/**
+ * `businessId` narrows the figures to one business. It comes from the browser, so it is only used
+ * after the caller's own membership of that business is confirmed; platform administrators need a
+ * membership too, because the business view is a member's view.
+ */
+export async function getDashboardSummary(user: PublicUser, businessId?: string): Promise<DashboardSummary> {
+  const scope = await resolveScope(user, businessId);
   const emptySeries = buildDailyCounts(new Date(), ACTIVITY_DAYS, []);
   const firstDay = emptySeries[0];
   if (!firstDay) {
@@ -16,23 +36,15 @@ export async function getDashboardSummary(user: PublicUser): Promise<DashboardSu
   }
   const windowStart = new Date(`${firstDay.date}T00:00:00.000Z`);
 
-  if (scope.mode === "account" && scope.ids.length === 0) {
-    const unreadNotifications = await countUnread(user.id);
-    return {
-      totalInvoices: 0,
-      confirmedPayments: 0,
-      pendingPayments: 0,
-      completedSettlements: 0,
-      failedTransactions: 0,
-      unreadNotifications,
-      recentTransactions: [],
-      paymentActivity: emptySeries,
-      settlementActivity: emptySeries,
-      scope: "account",
-    };
-  }
-
-  const businessFilter = scope.mode === "platform" ? {} : { businessId: { in: scope.ids } };
+  // A null filter means "no business may be read for this figure": the query is skipped entirely.
+  const filterFor = (key: "invoices" | "payments" | "settlements"): BusinessFilter | null => {
+    if (scope.mode === "platform") return {};
+    const ids = scope[key];
+    return ids.length === 0 ? null : { businessId: { in: ids } };
+  };
+  const invoiceFilter = filterFor("invoices");
+  const paymentFilter = filterFor("payments");
+  const settlementFilter = filterFor("settlements");
 
   const [
     totalInvoices,
@@ -45,32 +57,38 @@ export async function getDashboardSummary(user: PublicUser): Promise<DashboardSu
     confirmedEvents,
     completedEvents,
   ] = await Promise.all([
-    prisma.invoice.count({ where: businessFilter }),
-    prisma.payment.count({ where: { ...businessFilter, status: "CONFIRMED" } }),
-    prisma.payment.count({
-      where: { ...businessFilter, status: { in: ["CREATED", "PENDING", "CONFIRMING"] } },
-    }),
-    prisma.settlement.count({ where: { ...businessFilter, status: "COMPLETED" } }),
-    prisma.payment.count({ where: { ...businessFilter, status: "FAILED" } }),
+    invoiceFilter ? prisma.invoice.count({ where: invoiceFilter }) : 0,
+    paymentFilter ? prisma.payment.count({ where: { ...paymentFilter, status: "CONFIRMED" } }) : 0,
+    paymentFilter
+      ? prisma.payment.count({ where: { ...paymentFilter, status: { in: ["CREATED", "PENDING", "CONFIRMING"] } } })
+      : 0,
+    settlementFilter ? prisma.settlement.count({ where: { ...settlementFilter, status: "COMPLETED" } }) : 0,
+    paymentFilter ? prisma.payment.count({ where: { ...paymentFilter, status: "FAILED" } }) : 0,
     countUnread(user.id),
-    prisma.payment.findMany({
-      where: businessFilter,
-      orderBy: { createdAt: "desc" },
-      take: 8,
-      include: {
-        invoice: { select: { invoiceNumber: true } },
-        paymentIntent: { select: { tokenType: true, network: true, decimals: true } },
-        blockchainTransaction: { select: { digest: true } },
-      },
-    }),
-    prisma.payment.findMany({
-      where: { ...businessFilter, status: "CONFIRMED", confirmedAt: { gte: windowStart } },
-      select: { confirmedAt: true },
-    }),
-    prisma.settlement.findMany({
-      where: { ...businessFilter, status: "COMPLETED", completedAt: { gte: windowStart } },
-      select: { completedAt: true },
-    }),
+    paymentFilter
+      ? prisma.payment.findMany({
+          where: paymentFilter,
+          orderBy: { createdAt: "desc" },
+          take: 8,
+          include: {
+            invoice: { select: { invoiceNumber: true } },
+            paymentIntent: { select: { tokenType: true, network: true, decimals: true } },
+            blockchainTransaction: { select: { digest: true } },
+          },
+        })
+      : [],
+    paymentFilter
+      ? prisma.payment.findMany({
+          where: { ...paymentFilter, status: "CONFIRMED", confirmedAt: { gte: windowStart } },
+          select: { confirmedAt: true },
+        })
+      : [],
+    settlementFilter
+      ? prisma.settlement.findMany({
+          where: { ...settlementFilter, status: "COMPLETED", completedAt: { gte: windowStart } },
+          select: { completedAt: true },
+        })
+      : [],
   ]);
 
   return {
@@ -92,16 +110,47 @@ export async function getDashboardSummary(user: PublicUser): Promise<DashboardSu
       completedEvents.flatMap((event) => (event.completedAt ? [event.completedAt] : [])),
     ),
     scope: scope.mode,
+    businessId: scope.mode === "platform" ? null : scope.businessId,
+    access: {
+      invoices: invoiceFilter !== null,
+      payments: paymentFilter !== null,
+      settlements: settlementFilter !== null,
+    },
   };
 }
 
-async function resolveScope(user: PublicUser): Promise<Scope> {
+async function resolveScope(user: PublicUser, businessId?: string): Promise<Scope> {
+  if (businessId) {
+    const member = await prisma.businessMember.findUnique({
+      where: { businessId_userId: { businessId, userId: user.id } },
+      select: { businessId: true, role: true },
+    });
+    // Same answer for a business that does not exist and one the caller is not a member of.
+    if (!member) throw new AppError(403, "FORBIDDEN", "You do not have access to this business");
+    return scopeFrom("business", businessId, [member]);
+  }
   if (user.platformRole === "PLATFORM_ADMIN") return { mode: "platform" };
   const memberships = await prisma.businessMember.findMany({
     where: { userId: user.id },
-    select: { businessId: true },
+    select: { businessId: true, role: true },
   });
-  return { mode: "account", ids: memberships.map((member) => member.businessId) };
+  return scopeFrom("account", null, memberships);
+}
+
+function scopeFrom(
+  mode: "account" | "business",
+  businessId: string | null,
+  memberships: Array<{ businessId: string; role: BusinessRole }>,
+): Scope {
+  const allowed = (permission: BusinessPermission) =>
+    memberships.filter((member) => roleHasPermission(member.role, permission)).map((member) => member.businessId);
+  return {
+    mode,
+    businessId,
+    invoices: allowed(INVOICE_PERMISSION),
+    payments: allowed(PAYMENT_PERMISSION),
+    settlements: allowed(SETTLEMENT_PERMISSION),
+  };
 }
 
 function toRecentTransaction(payment: {

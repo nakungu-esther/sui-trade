@@ -64,7 +64,17 @@ export type DashboardSummary = {
   recentTransactions: RecentTransaction[];
   paymentActivity: DailyCount[];
   settlementActivity: DailyCount[];
-  scope: "account" | "platform";
+  scope: "account" | "platform" | "business";
+  /** The business the figures are limited to, after the API checked the caller's membership. */
+  businessId: string | null;
+  /** Which groups of figures the caller may see. A false group is returned as zero and should be hidden. */
+  access: DashboardAccess;
+};
+
+export type DashboardAccess = {
+  invoices: boolean;
+  payments: boolean;
+  settlements: boolean;
 };
 
 export type AuditLogEntry = {
